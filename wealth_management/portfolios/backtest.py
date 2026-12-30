@@ -48,7 +48,6 @@ def _estimate_pit_mu(
     Modes:
       - 'reverse_implied_pit' (default): Pi_t = rf_t + gamma * Sigma_t @ w_inv_vol_t (4.1 causal)
       - 'sec_fcf_pit_blend': 4.1 causal prior blended with SEC EDGAR FCF Yield strictly filtered by `filed <= as_of_date`
-      - 'shrinkage_mean_pit': James-Stein / Bayes-Stein shrunk historical mean (70% shrinkage toward grand mean)
       - 'risk_parity_only': Constant vector (unused by ERC/HRP)
     """
     tickers = list(cov_df.columns)
@@ -62,13 +61,6 @@ def _estimate_pit_mu(
 
     if pit_mu_mode == "reverse_implied_pit" or pit_mu_mode == "risk_parity_only":
         return pi_series
-
-    if pit_mu_mode == "shrinkage_mean_pit":
-        sample_mu = hist_rets[tickers].mean() * TRADING_DAYS_PER_YEAR
-        grand_mean = float(sample_mu.mean())
-        # Heavy shrinkage (75%) toward grand mean + equilibrium prior to resist estimation blowup
-        shrunk = 0.25 * sample_mu + 0.35 * grand_mean + 0.40 * pi_series
-        return shrunk.clip(lower=-0.20, upper=0.40)
 
     if pit_mu_mode == "sec_fcf_pit_blend":
         blended = pi_series.copy()

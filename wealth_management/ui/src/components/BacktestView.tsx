@@ -31,7 +31,6 @@ interface Props {
 const PIT_MU_OPTIONS = [
   { id: 'reverse_implied_pit', label: '4.1 滚动公式反推均衡先验 (默认，100% 因果无穿越)' },
   { id: 'sec_fcf_pit_blend', label: '4.1 + SEC EDGAR Filing-Date 历史 FCF 混合 (严格按公告发布日)' },
-  { id: 'shrinkage_mean_pit', label: 'Bayes-Stein 历史均值收缩 (75% 强收缩防过拟合)' },
   { id: 'risk_parity_only', label: '纯风险平价 / HRP（完全不依赖 μ）' },
 ]
 

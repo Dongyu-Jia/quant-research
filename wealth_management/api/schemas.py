@@ -92,7 +92,7 @@ class BacktestRequest(BaseModel):
     w_short: float = 0.35
     w_long: float = 0.55
     w_crisis: float = 0.10
-    pit_mu_mode: str = "reverse_implied_pit"  # reverse_implied_pit | sec_fcf_pit_blend | shrinkage_mean_pit | risk_parity_only
+    pit_mu_mode: str = "reverse_implied_pit"  # reverse_implied_pit | sec_fcf_pit_blend | risk_parity_only
     solver_mode: str = "unlevered"
     unlevered_gamma: float = 2.0
     max_weight: float = 0.35
