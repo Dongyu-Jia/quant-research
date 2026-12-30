@@ -132,6 +132,29 @@ def _solve_reverse_dcf_growth(
         return None
 
 
+BOND_ETF_DURATION_MAP: dict[str, float] = {
+    "SGOV": 0.15,
+    "BIL": 0.15,
+    "SHV": 0.40,
+    "SHY": 1.9,
+    "IEF": 7.4,
+    "TLT": 16.5,
+    "TIP": 6.6,
+    "LQD": 8.4,
+    "AGG": 6.1,
+    "BND": 6.1,
+}
+
+LEVERAGED_EQUITY_ETF_MULT: dict[str, float] = {
+    "QLD": 2.0,
+    "SSO": 2.0,
+    "TQQQ": 3.0,
+    "UPRO": 3.0,
+}
+
+OPTION_INCOME_ETFS = {"QQQI", "SPYI", "JEPI", "JEPQ", "XYLD", "QYLD"}
+
+
 def compute_fcf_scenario_mu(
     tickers: list[str],
     snapshots: dict[str, dict[str, Any]],
@@ -139,8 +162,12 @@ def compute_fcf_scenario_mu(
     scenario_probs: tuple[float, float, float] = (0.25, 0.50, 0.25),  # (bull, base, bear)
 ) -> dict[str, dict[str, Any]]:
     """
-    4.2 FCF x Valuation Multiple 3-Scenario Model (Bull / Base / Bear).
-    Returns available=False (mu=None) for ETFs or negative-FCF assets so they are excluded from weighted average.
+    4.2 Multi-Asset Fundamental 3-Scenario Valuation (Bull / Base / Bear):
+      1. Operating Stocks with positive FCF -> True FCF (ex-SBC) x Multiple + Reverse DCF
+      2. Equity ETFs (QQQ, XLG, SCHD, SPY, QLD, QQQI...) -> Look-through P/E x Earnings Growth + Dividend
+      3. Financials / BDCs (MAIN, ARCC, HTGC...) where FCF is distorted by lending -> P/E + Dividend Yield
+      4. Bond & Cash ETFs (TLT, IEF, SGOV...) -> Carry Yield +/- Duration x Rate-Shift Scenarios
+      5. Commodities / Gold (GLD, SLV, DBC) -> N/A (excluded from weighted average cleanly)
     """
     p_bull, p_base, p_bear = scenario_probs
     p_sum = max(p_bull + p_base + p_bear, 1e-9)
@@ -156,98 +183,261 @@ def compute_fcf_scenario_mu(
         sbc = snap.get("stock_based_comp") or 0.0
         div_yield = float(snap.get("dividend_yield") or 0.0)
         mcap = snap.get("market_cap")
+        sector = str(snap.get("sector") or "")
+        trailing_pe = snap.get("trailing_pe")
+        forward_pe = snap.get("forward_pe")
+        pb = snap.get("price_to_book")
 
-        if is_etf or not price or not shares or shares <= 0 or raw_fcf is None:
+        if not price or price <= 0:
+            out[sym] = {"available": False, "reason": "缺少现价数据", "mu": None}
+            continue
+
+        # --- Branch A: Bond & T-Bill Cash ETFs (Yield +/- Duration * Rate Shift) ---
+        is_bond_etf = is_etf and (
+            sym in BOND_ETF_DURATION_MAP
+            or any(k in sector.lower() for k in ("bond", "treasury", "government", "fixed income", "ultrashort"))
+        )
+        if is_bond_etf:
+            dur = BOND_ETF_DURATION_MAP.get(sym, 6.0)
+            carry = max(div_yield, float(snap.get("etf_yield") or 0.0))
+            if carry <= 0:
+                out[sym] = {"available": False, "reason": "缺少债券收益率数据", "mu": None}
+                continue
+            # Rate shift scenarios: Bull = yields fall -50bps, Base = flat, Bear = yields rise +50bps
+            rate_shift = 0.0050 if dur >= 1.0 else 0.0025
+            # Convexity-adjusted price return ~= -dur * dy + 0.5 * convexity * dy^2
+            bull_price_ret = dur * rate_shift
+            bear_price_ret = -dur * rate_shift
+            base_price_ret = 0.0
+
+            bull_price = price * (1.0 + bull_price_ret)
+            base_price = price * (1.0 + base_price_ret)
+            bear_price = price * (1.0 + bear_price_ret)
+            expected_price = p_bull * bull_price + p_base * base_price + p_bear * bear_price
+            mu_val = float(np.clip((expected_price - price) / price + carry, -0.35, 0.35))
+
             out[sym] = {
-                "available": False,
-                "reason": "ETF 无企业自由现金流" if is_etf else "缺少 FCF/股本数据",
-                "mu": None,
+                "available": True,
+                "method": "bond_yield_duration",
+                "method_label": "债券票息 ± 久期利率情景",
+                "mu": round(mu_val, 5),
+                "current_price": round(float(price), 2),
+                "expected_price": round(float(expected_price), 2),
+                "bull_price": round(float(bull_price), 2),
+                "base_price": round(float(base_price), 2),
+                "bear_price": round(float(bear_price), 2),
+                "fcf_per_share": None,
+                "fcf_yield": round(carry, 4),
+                "current_p_fcf": round(dur, 2),
+                "base_growth": 0.0,
+                "base_multiple": round(dur, 2),
+                "bull_multiple": round(dur, 2),
+                "bear_multiple": round(dur, 2),
+                "reverse_dcf_implied_growth": None,
+                "note": f"有效久期 ≈ {dur:.1f} 年 · TTM 票息 {carry*100:.2f}% · 利率 ±{int(rate_shift*10000)}bps 情景",
             }
             continue
 
-        effective_fcf = float(raw_fcf - sbc) if deduct_sbc else float(raw_fcf)
-        if effective_fcf <= 0:
-            # Fall back to raw FCF if deducting SBC flips it slightly negative, else unavailable
-            if raw_fcf > 0:
-                effective_fcf = float(raw_fcf)
-                sbc_note = "扣SBC后为负，改用原始FCF"
-            else:
+        # --- Branch B: Equity ETFs using Look-through P/E x Earnings Multiple ---
+        if is_etf:
+            if trailing_pe is None or trailing_pe <= 3.0 or trailing_pe > 100.0:
                 out[sym] = {
                     "available": False,
-                    "reason": "当前自由现金流为负，不适用 P/FCF 倍数估值",
+                    "reason": "商品/黄金类 ETF 无企业盈利与现金流（自动跳过）",
                     "mu": None,
                 }
                 continue
-        else:
-            sbc_note = "已扣除股权激励 (SBC)" if deduct_sbc and sbc > 0 else "使用报告 FCF"
 
-        fcf_per_share = effective_fcf / float(shares)
-        current_multiple = float(price / fcf_per_share)
-        fcf_yield = float(fcf_per_share / price)
+            implied_eps = float(price / trailing_pe)
+            lev_mult = LEVERAGED_EQUITY_ETF_MULT.get(sym, 1.0)
+            is_opt_inc = sym in OPTION_INCOME_ETFS or "derivative income" in sector.lower()
+            is_growth = any(k in sector.lower() for k in ("growth", "leveraged", "tech"))
 
-        # Estimate historical FCF / revenue growth with shrinkage toward 10%
-        hist_growths: list[float] = []
-        fcf_hist = snap.get("fcf_history") or []
-        if len(fcf_hist) >= 2:
-            newest = fcf_hist[0]["true_fcf"] if (deduct_sbc and fcf_hist[0]["true_fcf"] > 0) else fcf_hist[0]["fcf"]
-            oldest = fcf_hist[-1]["true_fcf"] if (deduct_sbc and fcf_hist[-1]["true_fcf"] > 0) else fcf_hist[-1]["fcf"]
-            n_yrs = max(len(fcf_hist) - 1, 1)
-            if newest > 0 and oldest > 0:
-                cagr_fcf = (newest / oldest) ** (1.0 / n_yrs) - 1.0
-                hist_growths.append(float(np.clip(cagr_fcf, -0.10, 0.35)))
-        if snap.get("revenue_growth") is not None:
-            hist_growths.append(float(np.clip(snap["revenue_growth"], -0.10, 0.35)))
-        if snap.get("earnings_growth") is not None:
-            hist_growths.append(float(np.clip(snap["earnings_growth"], -0.10, 0.35)))
+            # Anchor reasonable index earnings growth & fair P/E by style
+            if is_growth:
+                base_g, fair_pe = 0.10, 23.0
+            elif "value" in sector.lower() or "dividend" in sector.lower() or sym == "SCHD":
+                base_g, fair_pe = 0.065, 17.5
+            else:
+                base_g, fair_pe = 0.08, 20.5
 
-        raw_g = float(np.mean(hist_growths)) if hist_growths else 0.08
-        # Bayesian shrinkage of growth toward 8% long-term corporate average
-        base_growth = float(np.clip(0.65 * raw_g + 0.35 * 0.08, -0.05, 0.28))
-        bull_growth = float(np.clip(base_growth + 0.06, 0.0, 0.36))
-        bear_growth = float(np.clip(base_growth - 0.07, -0.15, 0.18))
+            bull_g = base_g + 0.04
+            bear_g = base_g - 0.06
+            # Gentle 30% mean-reversion of P/E toward fair index anchor
+            base_pe = float(np.clip(0.70 * trailing_pe + 0.30 * fair_pe, 12.0, 35.0))
+            bull_pe = float(np.clip(max(base_pe * 1.10, trailing_pe * 1.05), 14.0, 42.0))
+            bear_pe = float(np.clip(min(base_pe * 0.82, fair_pe * 0.85), 10.0, 26.0))
 
-        # Valuation multiple mean-reversion anchor: quality growth stocks anchor between 18x and 32x
-        fair_anchor = float(np.clip(16.0 + 70.0 * max(base_growth, 0.0), 14.0, 32.0))
-        # Base multiple gently mean-reverts 35% of the way from current multiple toward fair_anchor
-        base_mult = float(np.clip(0.65 * current_multiple + 0.35 * fair_anchor, 10.0, 48.0))
-        bull_mult = float(np.clip(max(base_mult * 1.15, current_multiple * 1.06), 12.0, 55.0))
-        bear_mult = float(np.clip(min(base_mult * 0.78, fair_anchor * 0.85), 8.0, 35.0))
+            bull_p = implied_eps * (1.0 + bull_g) * bull_pe
+            base_p = implied_eps * (1.0 + base_g) * base_pe
+            bear_p = implied_eps * (1.0 + bear_g) * bear_pe
 
-        # Account for share buyback accretion (capped at 4%)
-        buyback_yield = 0.0
-        if snap.get("buyback_amount") and mcap and mcap > 0:
-            buyback_yield = float(np.clip(snap["buyback_amount"] / mcap, 0.0, 0.04))
+            if is_opt_inc:
+                # Covered-call ETFs trade upside cap for high option-income distributions
+                bull_p = price + (bull_p - price) * 0.30
+                base_p = price + (base_p - price) * 0.45
+                bear_p = price + (bear_p - price) * 0.85
+                note_txt = f"ETF 穿透 PE ({trailing_pe:.1f}x) + 期权覆盖封顶折减 + TTM 派息 {div_yield*100:.2f}%"
+            elif lev_mult > 1.0:
+                # Leveraged ETF: amplify underlying price return by L and deduct financing + vol drag
+                fin_drag = (lev_mult - 1.0) * 0.055 + 0.045
+                bull_p = price * (1.0 + lev_mult * ((bull_p / price) - 1.0) - fin_drag)
+                base_p = price * (1.0 + lev_mult * ((base_p / price) - 1.0) - fin_drag)
+                bear_p = max(price * 0.25, price * (1.0 + lev_mult * ((bear_p / price) - 1.0) - fin_drag))
+                note_txt = f"{lev_mult:.0f}x 杠杆 ETF · 底层穿透 PE ({trailing_pe:.1f}x) 放大并扣融资与波动拖累"
+            else:
+                note_txt = f"ETF 穿透市盈率 PE ({trailing_pe:.1f}x → 中枢 {base_pe:.1f}x) + 派息 {div_yield*100:.2f}%"
 
-        bull_price = fcf_per_share * (1.0 + bull_growth + buyback_yield) * bull_mult
-        base_price = fcf_per_share * (1.0 + base_growth + buyback_yield) * base_mult
-        bear_price = fcf_per_share * (1.0 + bear_growth) * bear_mult
+            expected_p = p_bull * bull_p + p_base * base_p + p_bear * bear_p
+            mu_val = float(np.clip((expected_p - price) / price + div_yield, -0.45, 0.55))
 
-        expected_price = p_bull * bull_price + p_base * base_price + p_bear * bear_price
-        mu_val = float((expected_price - price) / price + div_yield)
-        mu_val = float(np.clip(mu_val, -0.45, 0.65))
+            out[sym] = {
+                "available": True,
+                "method": "etf_pe",
+                "method_label": "ETF 穿透 PE × 倍数",
+                "mu": round(mu_val, 5),
+                "current_price": round(float(price), 2),
+                "expected_price": round(float(expected_p), 2),
+                "bull_price": round(float(bull_p), 2),
+                "base_price": round(float(base_p), 2),
+                "bear_price": round(float(bear_p), 2),
+                "fcf_per_share": round(implied_eps, 2),
+                "fcf_yield": round(1.0 / trailing_pe, 4),
+                "current_p_fcf": round(float(trailing_pe), 2),
+                "base_growth": round(base_g, 4),
+                "base_multiple": round(base_pe, 2),
+                "bull_multiple": round(bull_pe, 2),
+                "bear_multiple": round(bear_pe, 2),
+                "reverse_dcf_implied_growth": None,
+                "note": note_txt,
+            }
+            continue
 
-        rev_dcf_g = _solve_reverse_dcf_growth(
-            market_cap=float(mcap or (price * shares)),
-            fcf0=effective_fcf,
+        # --- Branch C: Operating Stocks with Positive FCF (True FCF ex-SBC x Multiple) ---
+        has_valid_fcf = bool(shares and shares > 0 and raw_fcf is not None and raw_fcf > 0)
+        if has_valid_fcf:
+            effective_fcf = float(raw_fcf - sbc) if deduct_sbc else float(raw_fcf)
+            if effective_fcf <= 0:
+                effective_fcf = float(raw_fcf)
+                sbc_note = "扣SBC后为负，改用原始FCF"
+            else:
+                sbc_note = "已扣除股权激励 (SBC)" if deduct_sbc and sbc > 0 else "使用报告 FCF"
+
+            fcf_per_share = effective_fcf / float(shares)
+            current_multiple = float(price / fcf_per_share)
+            fcf_yield = float(fcf_per_share / price)
+
+            hist_growths: list[float] = []
+            fcf_hist = snap.get("fcf_history") or []
+            if len(fcf_hist) >= 2:
+                newest = fcf_hist[0]["true_fcf"] if (deduct_sbc and fcf_hist[0]["true_fcf"] > 0) else fcf_hist[0]["fcf"]
+                oldest = fcf_hist[-1]["true_fcf"] if (deduct_sbc and fcf_hist[-1]["true_fcf"] > 0) else fcf_hist[-1]["fcf"]
+                n_yrs = max(len(fcf_hist) - 1, 1)
+                if newest > 0 and oldest > 0:
+                    cagr_fcf = (newest / oldest) ** (1.0 / n_yrs) - 1.0
+                    hist_growths.append(float(np.clip(cagr_fcf, -0.10, 0.35)))
+            if snap.get("revenue_growth") is not None:
+                hist_growths.append(float(np.clip(snap["revenue_growth"], -0.10, 0.35)))
+            if snap.get("earnings_growth") is not None:
+                hist_growths.append(float(np.clip(snap["earnings_growth"], -0.10, 0.35)))
+
+            raw_g = float(np.mean(hist_growths)) if hist_growths else 0.08
+            base_growth = float(np.clip(0.65 * raw_g + 0.35 * 0.08, -0.05, 0.28))
+            bull_growth = float(np.clip(base_growth + 0.06, 0.0, 0.36))
+            bear_growth = float(np.clip(base_growth - 0.07, -0.15, 0.18))
+
+            fair_anchor = float(np.clip(16.0 + 70.0 * max(base_growth, 0.0), 14.0, 32.0))
+            base_mult = float(np.clip(0.65 * current_multiple + 0.35 * fair_anchor, 10.0, 48.0))
+            bull_mult = float(np.clip(max(base_mult * 1.15, current_multiple * 1.06), 12.0, 55.0))
+            bear_mult = float(np.clip(min(base_mult * 0.78, fair_anchor * 0.85), 8.0, 35.0))
+
+            buyback_yield = 0.0
+            if snap.get("buyback_amount") and mcap and mcap > 0:
+                buyback_yield = float(np.clip(snap["buyback_amount"] / mcap, 0.0, 0.04))
+
+            bull_price = fcf_per_share * (1.0 + bull_growth + buyback_yield) * bull_mult
+            base_price = fcf_per_share * (1.0 + base_growth + buyback_yield) * base_mult
+            bear_price = fcf_per_share * (1.0 + bear_growth) * bear_mult
+
+            expected_price = p_bull * bull_price + p_base * base_price + p_bear * bear_price
+            mu_val = float(np.clip((expected_price - price) / price + div_yield, -0.45, 0.65))
+
+            rev_dcf_g = _solve_reverse_dcf_growth(
+                market_cap=float(mcap or (price * shares)),
+                fcf0=effective_fcf,
+            )
+
+            out[sym] = {
+                "available": True,
+                "method": "fcf_multiple",
+                "method_label": "真实 FCF × 倍数",
+                "mu": round(mu_val, 5),
+                "current_price": round(float(price), 2),
+                "expected_price": round(float(expected_price), 2),
+                "bull_price": round(float(bull_price), 2),
+                "base_price": round(float(base_price), 2),
+                "bear_price": round(float(bear_price), 2),
+                "fcf_per_share": round(float(fcf_per_share), 2),
+                "fcf_yield": round(fcf_yield, 4),
+                "current_p_fcf": round(current_multiple, 2),
+                "base_growth": round(base_growth, 4),
+                "base_multiple": round(base_mult, 2),
+                "bull_multiple": round(bull_mult, 2),
+                "bear_multiple": round(bear_mult, 2),
+                "reverse_dcf_implied_growth": round(rev_dcf_g, 4) if rev_dcf_g is not None else None,
+                "note": sbc_note,
+            }
+            continue
+
+        # --- Branch D: Financial / BDC Stocks (where FCF is negative due to lending) -> P/E + Dividend ---
+        pe_use = forward_pe if (forward_pe and 3.0 <= forward_pe <= 60.0) else (
+            trailing_pe if (trailing_pe and 3.0 <= trailing_pe <= 60.0) else None
         )
+        if pe_use is not None:
+            eps_est = float(price / pe_use)
+            is_fin = "financial" in sector.lower() or sym in {"MAIN", "ARCC", "HTGC", "BXSL", "OBDC", "CSWC"}
+            # High-payout BDCs distribute ~90%+ of NII, so organic EPS growth is modest (0%-4%) while yield drives returns
+            base_g = 0.02 if is_fin else 0.06
+            bull_g = base_g + 0.04
+            bear_g = base_g - 0.06
+            fair_pe = 10.5 if is_fin else 16.0
+            base_pe = float(np.clip(0.70 * pe_use + 0.30 * fair_pe, 7.0, 24.0))
+            bull_pe = float(np.clip(base_pe * 1.12, 8.0, 28.0))
+            bear_pe = float(np.clip(base_pe * 0.80, 6.0, 18.0))
+
+            bull_p = eps_est * (1.0 + bull_g) * bull_pe
+            base_p = eps_est * (1.0 + base_g) * base_pe
+            bear_p = eps_est * (1.0 + bear_g) * bear_pe
+            expected_p = p_bull * bull_p + p_base * base_p + p_bear * bear_p
+            mu_val = float(np.clip((expected_p - price) / price + div_yield, -0.45, 0.55))
+
+            pb_txt = f" · P/B {pb:.2f}x" if pb else ""
+            out[sym] = {
+                "available": True,
+                "method": "pe_dividend",
+                "method_label": "金融/BDC PE + 高分红",
+                "mu": round(mu_val, 5),
+                "current_price": round(float(price), 2),
+                "expected_price": round(float(expected_p), 2),
+                "bull_price": round(float(bull_p), 2),
+                "base_price": round(float(base_p), 2),
+                "bear_price": round(float(bear_p), 2),
+                "fcf_per_share": round(eps_est, 2),
+                "fcf_yield": round(1.0 / pe_use, 4),
+                "current_p_fcf": round(float(pe_use), 2),
+                "base_growth": round(base_g, 4),
+                "base_multiple": round(base_pe, 2),
+                "bull_multiple": round(bull_pe, 2),
+                "bear_multiple": round(bear_pe, 2),
+                "reverse_dcf_implied_growth": None,
+                "note": f"金融/放贷类改用 PE ({pe_use:.1f}x{pb_txt}) + TTM 派息 {div_yield*100:.2f}%",
+            }
+            continue
 
         out[sym] = {
-            "available": True,
-            "mu": round(mu_val, 5),
-            "current_price": round(float(price), 2),
-            "expected_price": round(float(expected_price), 2),
-            "bull_price": round(float(bull_price), 2),
-            "base_price": round(float(base_price), 2),
-            "bear_price": round(float(bear_price), 2),
-            "fcf_per_share": round(float(fcf_per_share), 2),
-            "fcf_yield": round(fcf_yield, 4),
-            "current_p_fcf": round(current_multiple, 2),
-            "base_growth": round(base_growth, 4),
-            "base_multiple": round(base_mult, 2),
-            "bull_multiple": round(bull_mult, 2),
-            "bear_multiple": round(bear_mult, 2),
-            "reverse_dcf_implied_growth": round(rev_dcf_g, 4) if rev_dcf_g is not None else None,
-            "note": sbc_note,
+            "available": False,
+            "reason": "无正 FCF 或有效 PE 数据（自动跳过）",
+            "mu": None,
         }
     return out
 

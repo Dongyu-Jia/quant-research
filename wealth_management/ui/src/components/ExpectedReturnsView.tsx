@@ -24,7 +24,7 @@ interface Props {
 
 const SOURCE_LABELS: Record<keyof SourceWeights, { short: string; full: string }> = {
   reverse_implied: { short: '4.1 反推', full: '4.1 公式反推均衡 μ' },
-  fcf_valuation: { short: '4.2 FCF', full: '4.2 FCF×倍数三情景' },
+  fcf_valuation: { short: '4.2 估值', full: '4.2 FCF/PE/久期三情景' },
   analyst_consensus: { short: '4.3 机构', full: '4.3 华尔街机构目标价' },
   llm_news: { short: '4.4 LLM', full: '4.4 大模型新闻预测' },
   subjective: { short: '4.5 主观', full: '4.5 主观目标价' },
@@ -196,7 +196,7 @@ export const ExpectedReturnsView: React.FC<Props> = ({
                 <th className="text-left font-medium px-2 py-2">标的</th>
                 <th className="text-right font-medium px-2 py-2">现价</th>
                 <th className="text-right font-medium px-2 py-2">4.1 公式反推</th>
-                <th className="text-right font-medium px-2 py-2">4.2 FCF×倍数</th>
+                <th className="text-right font-medium px-2 py-2">4.2 FCF/PE估值</th>
                 <th className="text-right font-medium px-2 py-2">4.3 机构目标价</th>
                 <th className="text-right font-medium px-2 py-2">4.4 LLM新闻</th>
                 <th className="text-right font-medium px-2 py-2">4.5 主观目标价 ($)</th>
@@ -331,47 +331,59 @@ const AssetDetailDrawer: React.FC<{ row: ExpectedReturnRow }> = ({ row }) => {
     <tr className="bg-canvas/80">
       <td colSpan={11} className="px-5 py-4 border-b border-slate-200">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
-          {/* 4.2 FCF x Multiple Card */}
+          {/* 4.2 Multi-Asset Fundamental Valuation Card (FCF / ETF PE / BDC PE / Bond Yield-Duration) */}
           <div className="bg-surface border border-slate-200 rounded-md p-3 space-y-2">
-            <div className="font-semibold text-ink">4.2 FCF × 倍数三情景估值</div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-ink">4.2 基本面三情景估值</span>
+              {fcf?.method_label && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-brand border border-blue-200">
+                  {fcf.method_label}
+                </span>
+              )}
+            </div>
             {fcf?.available ? (
               <>
                 <div className="grid grid-cols-3 gap-2 pt-1 text-center">
                   <div className="rounded bg-rose-50/70 border border-rose-100 p-2">
                     <div className="text-[11px] text-muted">悲观 (25%)</div>
                     <div className="num font-semibold text-down mt-0.5">{fmtPrice(fcf.bear_price)}</div>
-                    <div className="text-[10px] num text-muted">{fmtNum(fcf.bear_multiple, 1)}x</div>
+                    <div className="text-[10px] num text-muted">
+                      {fcf.method === 'bond_yield_duration' ? '+50bps' : `${fmtNum(fcf.bear_multiple, 1)}x`}
+                    </div>
                   </div>
                   <div className="rounded bg-blue-50/70 border border-blue-100 p-2">
                     <div className="text-[11px] text-muted">中性 (50%)</div>
                     <div className="num font-semibold text-brand mt-0.5">{fmtPrice(fcf.base_price)}</div>
-                    <div className="text-[10px] num text-muted">{fmtNum(fcf.base_multiple, 1)}x</div>
+                    <div className="text-[10px] num text-muted">
+                      {fcf.method === 'bond_yield_duration' ? '利率持平' : `${fmtNum(fcf.base_multiple, 1)}x`}
+                    </div>
                   </div>
                   <div className="rounded bg-emerald-50/70 border border-emerald-100 p-2">
                     <div className="text-[11px] text-muted">乐观 (25%)</div>
                     <div className="num font-semibold text-up mt-0.5">{fmtPrice(fcf.bull_price)}</div>
-                    <div className="text-[10px] num text-muted">{fmtNum(fcf.bull_multiple, 1)}x</div>
+                    <div className="text-[10px] num text-muted">
+                      {fcf.method === 'bond_yield_duration' ? '-50bps' : `${fmtNum(fcf.bull_multiple, 1)}x`}
+                    </div>
                   </div>
                 </div>
                 <div className="space-y-1 text-[11px] text-muted pt-1">
-                  <div className="flex justify-between">
-                    <span>真实 FCF / 股 ({fcf.note})</span>
-                    <span className="num text-ink">{fmtPrice(fcf.fcf_per_share)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>当前 P/FCF 倍数 · FCF Yield</span>
-                    <span className="num text-ink">
-                      {fmtNum(fcf.current_p_fcf, 1)}x · {fmtPct(fcf.fcf_yield)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Reverse DCF 隐含5年增速</span>
-                    <span className="num font-medium text-kelly">
-                      {fcf.reverse_dcf_implied_growth !== null
-                        ? fmtPct(fcf.reverse_dcf_implied_growth)
-                        : '—'}
-                    </span>
-                  </div>
+                  <div className="text-slate-600">{fcf.note}</div>
+                  {fcf.method !== 'bond_yield_duration' && (
+                    <div className="flex justify-between">
+                      <span>{fcf.method === 'fcf_multiple' ? '当前 P/FCF · FCF Yield' : '当前 PE · 盈利收益率 (E/P)'}</span>
+                      <span className="num text-ink">
+                        {fmtNum(fcf.current_p_fcf, 1)}x · {fmtPct(fcf.fcf_yield)}
+                      </span>
+                    </div>
+                  )}
+                  {fcf.reverse_dcf_implied_growth !== null && fcf.reverse_dcf_implied_growth !== undefined && (
+                    <div className="flex justify-between">
+                      <span>Reverse DCF 隐含5年增速</span>
+                      <span className="num font-medium text-kelly">
+                        {fmtPct(fcf.reverse_dcf_implied_growth)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </>
             ) : (
