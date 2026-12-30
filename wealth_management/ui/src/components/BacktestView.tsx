@@ -366,7 +366,7 @@ export const BacktestView: React.FC<Props> = ({
               onChange={(e) => setEnableCrashGuard(e.target.checked)}
               className="rounded border-slate-300 text-brand"
             />
-            <span>日度 EWMA 急刹保护</span>
+            <span>日度 EWMA 急刹（仅建议加杠杆时开启）</span>
           </label>
 
           {enableCrashGuard && (

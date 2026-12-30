@@ -98,8 +98,8 @@ export default function App() {
   const [pitMuMode, setPitMuMode] = useState<string>('reverse_implied_pit')
   const [costBps, setCostBps] = useState<number>(5)
   const [bandThreshold, setBandThreshold] = useState<number>(0.04)
-  const [enableCrashGuard, setEnableCrashGuard] = useState<boolean>(true)
-  const [crashGuardVolCap, setCrashGuardVolCap] = useState<number>(0.18)
+  const [enableCrashGuard, setEnableCrashGuard] = useState<boolean>(false)
+  const [crashGuardVolCap, setCrashGuardVolCap] = useState<number>(0.20)
 
   // Loaded Data States
   const [overview, setOverview] = useState<UniverseOverviewResponse | null>(null)
