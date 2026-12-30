@@ -69,9 +69,15 @@ def compute_reverse_implied_mu(
             risk_free_rate=risk_free_rate,
         )
     else:
-        # Cross-asset balanced prior: inverse volatility weights prevent $5T stocks from zeroing out bond/gold ETFs
+        # Cross-asset balanced prior: inverse volatility over RISKY assets only.
+        # Ultra-low-vol cash-equivalent ETFs (e.g. SGOV/BIL with vol < 3%) belong to the
+        # risk-free asset class and must not dominate 1/vol weights and crush risky asset premia.
         vols = np.sqrt(np.maximum(np.diag(cov_df.values), 1e-10))
-        inv_vol = 1.0 / vols
+        risky_mask = vols >= 0.03
+        if np.any(risky_mask):
+            inv_vol = np.where(risky_mask, 1.0 / vols, 0.0)
+        else:
+            inv_vol = 1.0 / vols
         w_prior = inv_vol / inv_vol.sum()
         prior_weights = pd.Series(w_prior, index=tickers)
         pi_vals = risk_free_rate + risk_aversion * (cov_df.values @ w_prior)

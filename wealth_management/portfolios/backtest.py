@@ -53,7 +53,9 @@ def _estimate_pit_mu(
     """
     tickers = list(cov_df.columns)
     vols = np.sqrt(np.maximum(np.diag(cov_df.values), 1e-10))
-    inv_vol = 1.0 / vols
+    # Exclude ultra-low-vol cash-equivalent ETFs (e.g. SGOV < 3% vol) from 1/vol risky prior
+    risky_mask = vols >= 0.03
+    inv_vol = np.where(risky_mask, 1.0 / vols, 0.0) if np.any(risky_mask) else (1.0 / vols)
     w_prior = inv_vol / inv_vol.sum()
     pi_vals = rf_annual + risk_aversion * (cov_df.values @ w_prior)
     pi_series = pd.Series(pi_vals, index=tickers)
