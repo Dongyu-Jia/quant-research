@@ -231,6 +231,7 @@ export interface BacktestResponse {
     bench_6040: PerformanceMetrics
     equal_weight: PerformanceMetrics
     spy: PerformanceMetrics
+    qqq: PerformanceMetrics
   }
   curves: {
     dates: string[]
@@ -238,9 +239,11 @@ export interface BacktestResponse {
     bench_6040: number[]
     equal_weight: number[]
     spy: number[]
+    qqq: number[]
     dd_strategy: number[]
     dd_6040: number[]
     dd_spy: number[]
+    dd_qqq: number[]
   }
   weight_history: {
     dates: string[]
@@ -254,6 +257,7 @@ export interface BacktestResponse {
     bench_6040: number
     equal_weight: number
     spy: number
+    qqq: number
   }[]
   latest_oos_weights: Record<string, number>
 }

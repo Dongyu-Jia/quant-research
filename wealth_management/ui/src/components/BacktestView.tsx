@@ -92,6 +92,14 @@ export const BacktestView: React.FC<Props> = ({
         y: c.spy,
         line: { color: '#94A3B8', width: 1.5 },
       },
+      {
+        type: 'scatter',
+        mode: 'lines',
+        name: '纳斯达克 100 (QQQ)',
+        x: c.dates,
+        y: c.qqq,
+        line: { color: '#7C3AED', width: 1.7 },
+      },
     ]
   }, [btData])
 
@@ -124,6 +132,14 @@ export const BacktestView: React.FC<Props> = ({
         x: c.dates,
         y: c.dd_spy.map((v) => v * 100),
         line: { color: '#BE123C', width: 1.2, dash: 'dot' },
+      },
+      {
+        type: 'scatter',
+        mode: 'lines',
+        name: 'QQQ 回撤',
+        x: c.dates,
+        y: c.dd_qqq.map((v) => v * 100),
+        line: { color: '#7C3AED', width: 1.3, dash: 'dashdot' },
       },
     ]
   }, [btData])
@@ -162,6 +178,7 @@ export const BacktestView: React.FC<Props> = ({
         { key: 'bench_6040', label: '经典 60/40 (SPY/IEF)', m: btData.metrics.bench_6040 },
         { key: 'equal_weight', label: '标的池等权 (1/N)', m: btData.metrics.equal_weight },
         { key: 'spy', label: '标普 500 (SPY Buy&Hold)', m: btData.metrics.spy },
+        { key: 'qqq', label: '纳斯达克 100 (QQQ Buy&Hold)', m: btData.metrics.qqq },
       ]
     : []
 
@@ -425,7 +442,8 @@ export const BacktestView: React.FC<Props> = ({
                       <th className="text-left font-medium px-3 py-2">年份</th>
                       <th className="text-right font-medium px-2 py-2">策略</th>
                       <th className="text-right font-medium px-2 py-2">60/40</th>
-                      <th className="text-right font-medium px-3 py-2">SPY</th>
+                      <th className="text-right font-medium px-2 py-2">SPY</th>
+                      <th className="text-right font-medium px-3 py-2">QQQ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -442,8 +460,11 @@ export const BacktestView: React.FC<Props> = ({
                         <td className="px-2 py-2 text-right num text-muted">
                           {fmtPct(row.bench_6040, 1, true)}
                         </td>
-                        <td className="px-3 py-2 text-right num text-muted">
+                        <td className="px-2 py-2 text-right num text-muted">
                           {fmtPct(row.spy, 1, true)}
+                        </td>
+                        <td className="px-3 py-2 text-right num text-purple-700">
+                          {fmtPct(row.qqq, 1, true)}
                         </td>
                       </tr>
                     ))}

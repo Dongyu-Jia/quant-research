@@ -420,8 +420,8 @@ def run_walk_forward_backtest(
     ew_w = np.full(n_assets, 1.0 / n_assets)
     ew_rets = _simulate_static_benchmark(rets.loc[oos_dates], ew_w, rebal_set, cost_bps)
 
-    # 2. Classic 60/40 (SPY/IEF) and SPY Buy & Hold
-    bench_prices_needed = [b for b in ("SPY", "IEF") if b not in prices.columns]
+    # 2. Classic 60/40 (SPY/IEF), SPY Buy & Hold, and QQQ Buy & Hold
+    bench_prices_needed = [b for b in ("SPY", "IEF", "QQQ") if b not in prices.columns]
     if bench_prices_needed:
         try:
             ext_p = fetch_price_matrix(bench_prices_needed, years=max(years + 3, 6))
@@ -436,6 +436,11 @@ def run_walk_forward_backtest(
         if "SPY" in full_bench_p.columns
         else ew_rets
     )
+    qqq_rets = (
+        compute_returns(full_bench_p[["QQQ"]])["QQQ"].reindex(oos_dates).fillna(0.0)
+        if "QQQ" in full_bench_p.columns
+        else spy_rets
+    )
     if "SPY" in full_bench_p.columns and "IEF" in full_bench_p.columns:
         b6040_df = compute_returns(full_bench_p[["SPY", "IEF"]]).reindex(oos_dates).fillna(0.0)
         rets_6040 = _simulate_static_benchmark(b6040_df, np.array([0.60, 0.40]), rebal_set, cost_bps)
@@ -447,10 +452,12 @@ def run_walk_forward_backtest(
     w_6040 = (1.0 + rets_6040).cumprod() * 100.0
     w_ew = (1.0 + ew_rets).cumprod() * 100.0
     w_spy = (1.0 + spy_rets).cumprod() * 100.0
+    w_qqq = (1.0 + qqq_rets).cumprod() * 100.0
 
     dd_strat = w_strat / w_strat.cummax() - 1.0
     dd_6040 = w_6040 / w_6040.cummax() - 1.0
     dd_spy = w_spy / w_spy.cummax() - 1.0
+    dd_qqq = w_qqq / w_qqq.cummax() - 1.0
 
     step = max(1, len(oos_dates) // 280)
     idx_sub = list(range(0, len(oos_dates), step))
@@ -468,6 +475,7 @@ def run_walk_forward_backtest(
                 "bench_6040": round(float((1.0 + rets_6040.loc[mask]).prod() - 1.0), 4),
                 "equal_weight": round(float((1.0 + ew_rets.loc[mask]).prod() - 1.0), 4),
                 "spy": round(float((1.0 + spy_rets.loc[mask]).prod() - 1.0), 4),
+                "qqq": round(float((1.0 + qqq_rets.loc[mask]).prod() - 1.0), 4),
             }
         )
 
@@ -492,6 +500,7 @@ def run_walk_forward_backtest(
             "bench_6040": _performance_stats(rets_6040, oos_rf),
             "equal_weight": _performance_stats(ew_rets, oos_rf),
             "spy": _performance_stats(spy_rets, oos_rf),
+            "qqq": _performance_stats(qqq_rets, oos_rf),
         },
         "curves": {
             "dates": [oos_dates[i].strftime("%Y-%m-%d") for i in idx_sub],
@@ -499,9 +508,11 @@ def run_walk_forward_backtest(
             "bench_6040": [round(float(w_6040.iloc[i]), 2) for i in idx_sub],
             "equal_weight": [round(float(w_ew.iloc[i]), 2) for i in idx_sub],
             "spy": [round(float(w_spy.iloc[i]), 2) for i in idx_sub],
+            "qqq": [round(float(w_qqq.iloc[i]), 2) for i in idx_sub],
             "dd_strategy": [round(float(dd_strat.iloc[i]), 4) for i in idx_sub],
             "dd_6040": [round(float(dd_6040.iloc[i]), 4) for i in idx_sub],
             "dd_spy": [round(float(dd_spy.iloc[i]), 4) for i in idx_sub],
+            "dd_qqq": [round(float(dd_qqq.iloc[i]), 4) for i in idx_sub],
         },
         "weight_history": {
             "dates": [oos_dates[i].strftime("%Y-%m-%d") for i in idx_sub],
