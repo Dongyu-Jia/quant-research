@@ -16,27 +16,40 @@ from wealth_management.data.market_data import (
     get_current_risk_free_rate,
 )
 
-# Curated liquid US-compliant candidate pool (ETFs + blue-chip stocks) for rule-based filtering
+# Curated liquid US-compliant candidate pool (ETFs + high-income MLPs/BDCs + blue-chip stocks)
 CANDIDATE_CATALOG: list[dict[str, str]] = [
-    # Broad Equity ETFs
+    # Broad & Mega-Cap Equity ETFs
     {"ticker": "SPY", "name": "SPDR S&P 500 ETF", "asset_type": "ETF", "asset_class": "US Equity"},
     {"ticker": "QQQ", "name": "Invesco Nasdaq-100 ETF", "asset_type": "ETF", "asset_class": "US Equity"},
+    {"ticker": "QLD", "name": "ProShares Ultra QQQ (2x Nasdaq-100)", "asset_type": "ETF", "asset_class": "US Equity"},
+    {"ticker": "XLG", "name": "Invesco S&P 500 Top 50 ETF", "asset_type": "ETF", "asset_class": "US Equity"},
     {"ticker": "IWM", "name": "iShares Russell 2000 ETF", "asset_type": "ETF", "asset_class": "US Equity"},
     {"ticker": "EFA", "name": "iShares MSCI EAFE Intl ETF", "asset_type": "ETF", "asset_class": "Intl Equity"},
     {"ticker": "EEM", "name": "iShares MSCI Emerging Markets ETF", "asset_type": "ETF", "asset_class": "Intl Equity"},
-    # Smart-Beta Factor ETFs
+    # Smart-Beta Factor & Option-Income ETFs
+    {"ticker": "SCHD", "name": "Schwab US Dividend Equity ETF", "asset_type": "ETF", "asset_class": "Dividend & Income"},
+    {"ticker": "QQQI", "name": "NEOS Nasdaq-100 High Income ETF", "asset_type": "ETF", "asset_class": "Dividend & Income"},
     {"ticker": "QUAL", "name": "iShares MSCI USA Quality Factor ETF", "asset_type": "ETF", "asset_class": "Factor ETF"},
     {"ticker": "VLUE", "name": "iShares MSCI USA Value Factor ETF", "asset_type": "ETF", "asset_class": "Factor ETF"},
     {"ticker": "USMV", "name": "iShares MSCI USA Min Vol ETF", "asset_type": "ETF", "asset_class": "Factor ETF"},
     {"ticker": "MTUM", "name": "iShares MSCI USA Momentum ETF", "asset_type": "ETF", "asset_class": "Factor ETF"},
-    {"ticker": "SCHD", "name": "Schwab US Dividend Equity ETF", "asset_type": "ETF", "asset_class": "Factor ETF"},
-    # Fixed Income ETFs
+    # High-Income MLPs, BDCs & Dividend Stocks
+    {"ticker": "EPD", "name": "Enterprise Products Partners LP (MLP)", "asset_type": "STOCK", "asset_class": "MLP & High Yield"},
+    {"ticker": "MPLX", "name": "MPLX LP (Energy Midstream MLP)", "asset_type": "STOCK", "asset_class": "MLP & High Yield"},
+    {"ticker": "MO", "name": "Altria Group Inc.", "asset_type": "STOCK", "asset_class": "MLP & High Yield"},
+    {"ticker": "MAIN", "name": "Main Street Capital Corp. (BDC)", "asset_type": "STOCK", "asset_class": "BDC"},
+    {"ticker": "ARCC", "name": "Ares Capital Corp. (BDC)", "asset_type": "STOCK", "asset_class": "BDC"},
+    {"ticker": "HTGC", "name": "Hercules Capital Inc. (Tech BDC)", "asset_type": "STOCK", "asset_class": "BDC"},
+    {"ticker": "BXSL", "name": "Blackstone Secured Lending Fund (BDC)", "asset_type": "STOCK", "asset_class": "BDC"},
+    {"ticker": "OBDC", "name": "Blue Owl Capital Corp. (BDC)", "asset_type": "STOCK", "asset_class": "BDC"},
+    {"ticker": "CSWC", "name": "Capital Southwest Corp. (Internal BDC)", "asset_type": "STOCK", "asset_class": "BDC"},
+    # Fixed Income & Cash T-Bill ETFs
+    {"ticker": "SGOV", "name": "iShares 0-3 Month Treasury Bond ETF (Cash)", "asset_type": "ETF", "asset_class": "Fixed Income"},
     {"ticker": "TLT", "name": "iShares 20+ Year Treasury Bond ETF", "asset_type": "ETF", "asset_class": "Fixed Income"},
     {"ticker": "IEF", "name": "iShares 7-10 Year Treasury Bond ETF", "asset_type": "ETF", "asset_class": "Fixed Income"},
     {"ticker": "SHY", "name": "iShares 1-3 Year Treasury Bond ETF", "asset_type": "ETF", "asset_class": "Fixed Income"},
     {"ticker": "TIP", "name": "iShares TIPS Bond ETF", "asset_type": "ETF", "asset_class": "Fixed Income"},
     {"ticker": "LQD", "name": "iShares IG Corporate Bond ETF", "asset_type": "ETF", "asset_class": "Fixed Income"},
-    {"ticker": "SGOV", "name": "iShares 0-3 Month Treasury Bond ETF", "asset_type": "ETF", "asset_class": "Fixed Income"},
     # Commodities & Real Assets ETFs
     {"ticker": "GLD", "name": "SPDR Gold Shares", "asset_type": "ETF", "asset_class": "Commodity & Gold"},
     {"ticker": "SLV", "name": "iShares Silver Trust", "asset_type": "ETF", "asset_class": "Commodity & Gold"},
@@ -62,9 +75,18 @@ CANDIDATE_CATALOG: list[dict[str, str]] = [
 ]
 
 PRESET_UNIVERSES: dict[str, dict[str, Any]] = {
+    "governor_core": {
+        "name": "总督默认核心池 (14 标的)",
+        "description": "成长 (QQQ/QLD/XLG) + 黄金 (GLD) + 高息红利/MLP/BDC/期权收租 (SCHD/EPD/MO/MPLX/MAIN/ARCC/HTGC/QQQI) + 现金美债 (SGOV/TLT)",
+        "tickers": [
+            "QQQ", "QLD", "GLD", "XLG",
+            "SCHD", "EPD", "MO", "MPLX", "MAIN", "ARCC", "HTGC", "QQQI",
+            "SGOV", "TLT",
+        ],
+    },
     "core_hybrid": {
-        "name": "全天候 ETF + 核心优质个股 (推荐)",
-        "description": "股/债/金/商大类底仓 + 现金流龙头个股，完整覆盖 4.1–4.5 全部预期收益源",
+        "name": "全天候 ETF + 科技龙头 (10 标的)",
+        "description": "股/债/金/商大类底仓 + 现金流科技龙头",
         "tickers": ["SPY", "QQQ", "TLT", "IEF", "GLD", "DBC", "QUAL", "AAPL", "MSFT", "NVDA"],
     },
     "all_weather_etf": {
@@ -76,11 +98,6 @@ PRESET_UNIVERSES: dict[str, dict[str, Any]] = {
         "name": "美股高自由现金流龙头 (10 标的)",
         "description": "适合深度体验 FCF 估值、华尔街投行共识与 LLM 新闻估值预测",
         "tickers": ["AAPL", "MSFT", "GOOGL", "META", "NVDA", "AMZN", "V", "COST", "JNJ", "XOM"],
-    },
-    "factor_smart_beta": {
-        "name": "多因子 Smart Beta + 防御配置 (8 标的)",
-        "description": "质量 / 价值 / 低波 / 动量 / 红利因子叠加长债与黄金",
-        "tickers": ["QUAL", "VLUE", "USMV", "MTUM", "SCHD", "TLT", "GLD", "IEF"],
     },
 }
 
@@ -185,11 +202,9 @@ def compute_universe_overview(
     valid_tickers = [t for t in clean_tickers if t in prices.columns]
     prices = prices[valid_tickers]
     rets_all = compute_returns(prices)
-    # Common aligned window for covariance matrix
-    rets_aligned = rets_all.dropna(how="any")
-    if len(rets_aligned) < 40:
-        # Fallback: align on at least 60% non-null dates
-        rets_aligned = rets_all.dropna(thresh=max(2, int(len(valid_tickers) * 0.7))).fillna(0.0)
+
+    # Support mixed listing ages (e.g., QQQI listed in 2024 alongside 10Y+ ETFs) without truncating full history
+    rets_non_empty = rets_all.dropna(how="all")
 
     rf = get_current_risk_free_rate()
     snaps = fetch_snapshots_batch(valid_tickers)
@@ -234,32 +249,42 @@ def compute_universe_overview(
             }
         )
 
-    # Sample annualized covariance & correlation on aligned returns
-    sample_cov = rets_aligned.cov() * TRADING_DAYS_PER_YEAR
-    sample_corr = rets_aligned.corr()
+    # Pairwise sample correlation & annualized covariance so newer tickers (e.g. QQQI) do not truncate 5Y-10Y history
+    sample_corr = rets_non_empty.corr(min_periods=40).fillna(0.0)
+    np.fill_diagonal(sample_corr.values, 1.0)
+    vols_vec = np.array([a["ann_vol"] for a in asset_stats], dtype=float)
+    sample_cov_arr = np.outer(vols_vec, vols_vec) * sample_corr.loc[valid_tickers, valid_tickers].values
+    sample_cov = pd.DataFrame(sample_cov_arr, index=valid_tickers, columns=valid_tickers)
 
-    # Normalized cumulative price series (base = 100) sampled down to ~260 points for smooth UI
-    norm_prices = prices.loc[rets_aligned.index].ffill().bfill()
-    norm_prices = (norm_prices / norm_prices.iloc[0]) * 100.0
-    step = max(1, len(norm_prices) // 260)
-    norm_sub = norm_prices.iloc[::step]
-    if norm_sub.index[-1] != norm_prices.index[-1]:
-        norm_sub = pd.concat([norm_sub, norm_prices.iloc[[-1]]])
+    # Normalized cumulative price series (base = 100 from each asset's first available date in window)
+    full_idx = prices.dropna(how="all").index
+    step = max(1, len(full_idx) // 260)
+    idx_sub = full_idx[::step]
+    if len(full_idx) > 0 and idx_sub[-1] != full_idx[-1]:
+        idx_sub = idx_sub.append(full_idx[[-1]])
+
+    series_map: dict[str, list[float | None]] = {}
+    for sym in valid_tickers:
+        s = prices[sym].ffill()
+        first_valid = s.first_valid_index()
+        base_val = float(s.loc[first_valid]) if first_valid is not None else 1.0
+        norm_s = (s / max(base_val, 1e-9)) * 100.0
+        series_map[sym] = [
+            round(float(norm_s.loc[d]), 2) if pd.notna(norm_s.loc[d]) else None
+            for d in idx_sub
+        ]
 
     equity_curves = {
-        "dates": [d.strftime("%Y-%m-%d") for d in norm_sub.index],
-        "series": {
-            sym: [round(float(v), 2) for v in norm_sub[sym].values]
-            for sym in valid_tickers
-        },
+        "dates": [d.strftime("%Y-%m-%d") for d in idx_sub],
+        "series": series_map,
     }
 
     return {
         "tickers": valid_tickers,
         "lookback_years": lookback_years,
-        "common_start": rets_aligned.index[0].strftime("%Y-%m-%d"),
-        "common_end": rets_aligned.index[-1].strftime("%Y-%m-%d"),
-        "n_obs": int(len(rets_aligned)),
+        "common_start": full_idx[0].strftime("%Y-%m-%d"),
+        "common_end": full_idx[-1].strftime("%Y-%m-%d"),
+        "n_obs": int(len(rets_non_empty)),
         "risk_free_rate": round(rf, 5),
         "assets": asset_stats,
         "sample_covariance": {

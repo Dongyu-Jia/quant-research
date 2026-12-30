@@ -39,23 +39,50 @@ def _safe_float(val: Any) -> float | None:
         return None
 
 
-def _normalize_dividend_yield(raw_dy: float | None, info: dict[str, Any], price: float | None) -> float:
+def _normalize_dividend_yield(
+    ticker_obj: yf.Ticker,
+    raw_dy: float | None,
+    info: dict[str, Any],
+    price: float | None,
+) -> float:
     """
-    yfinance 1.x reports `dividendYield` in percentage points (e.g. 0.31 means 0.31%, 1.03 means 1.03%),
-    whereas `trailingAnnualDividendYield` is in decimal (e.g. 0.0031). Normalize safely to decimal.
+    Compute accurate TTM dividend/distribution yield (decimal, e.g. 0.075 for 7.5%).
+    Uses actual trailing-365d cash distributions from `t.dividends` first so high-income
+    ETFs (QQQI, SCHD, TLT, SGOV), MLPs (EPD, MPLX), and BDCs (MAIN, ARCC, HTGC) are exact.
     """
+    if price and price > 0:
+        try:
+            divs = ticker_obj.dividends
+            if divs is not None and not divs.empty:
+                idx = pd.to_datetime(divs.index).tz_localize(None)
+                latest_dt = idx.max()
+                # Only count if there was a payout within the past ~400 days
+                if (pd.Timestamp.today() - latest_dt).days <= 400:
+                    cutoff = latest_dt - pd.Timedelta(days=365)
+                    ttm_sum = float(divs[idx > cutoff].sum())
+                    ttm_yield = ttm_sum / float(price)
+                    if 0.0 < ttm_yield <= 0.45:
+                        return ttm_yield
+        except Exception:
+            pass
+
+    info_yield = _safe_float(info.get("yield"))
+    if info_yield is not None and 0.0 < info_yield <= 0.45:
+        return info_yield
+
     trailing_dec = _safe_float(info.get("trailingAnnualDividendYield"))
-    if trailing_dec is not None and 0.0 <= trailing_dec <= 0.25:
+    if trailing_dec is not None and 0.0 < trailing_dec <= 0.45:
         return trailing_dec
+
     div_rate = _safe_float(info.get("dividendRate"))
     if div_rate is not None and price and price > 0:
         calc = div_rate / price
-        if 0.0 <= calc <= 0.25:
+        if 0.0 < calc <= 0.45:
             return calc
+
     if raw_dy is None or raw_dy <= 0:
         return 0.0
-    # yfinance 1.7 returns percent (e.g. 1.03 for SPY, 0.31 for AAPL)
-    return raw_dy / 100.0 if raw_dy > 0.20 else raw_dy / 100.0
+    return raw_dy / 100.0 if raw_dy > 0.45 else raw_dy / 100.0
 
 
 def fetch_ticker_snapshot(ticker: str, force_refresh: bool = False) -> dict[str, Any]:
@@ -81,8 +108,8 @@ def fetch_ticker_snapshot(ticker: str, force_refresh: bool = False) -> dict[str,
     quote_type = str(info.get("quoteType") or "EQUITY").upper()
     is_etf = quote_type in {"ETF", "MUTUALFUND", "INDEX"}
 
-    # Dividend yield normalized to decimal
-    div_yield = _normalize_dividend_yield(_safe_float(info.get("dividendYield")), info, price)
+    # Dividend yield normalized to decimal (actual TTM cash distributions preferred)
+    div_yield = _normalize_dividend_yield(t, _safe_float(info.get("dividendYield")), info, price)
 
     # Cash flow extraction (stocks only)
     fcf_history: list[dict[str, Any]] = []

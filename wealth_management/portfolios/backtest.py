@@ -264,13 +264,16 @@ def run_walk_forward_backtest(
         prices = fetch_price_matrix(clean_tickers, years=fetch_yrs)
 
     valid_tickers = [t for t in clean_tickers if t in prices.columns]
-    prices = prices[valid_tickers].dropna(how="any").sort_index()
-    rets = compute_returns(prices).dropna(how="any")
+    # Support Dynamic Asset Entry (newer tickers like QQQI join only after accumulating causal history)
+    prices = prices[valid_tickers].sort_index()
+    # Keep dates where at least 2 assets have valid prices
+    prices = prices.dropna(thresh=2)
+    rets = compute_returns(prices).dropna(thresh=2)
 
     min_warmup = min(max(126, estimation_window), max(126, len(rets) // 3))
     if len(rets) <= min_warmup + 30:
         raise ValueError(
-            f"共同历史交易日不足（仅 {len(rets)} 天），无法进行严格样本外 Walk-Forward 回测。请减少回看年限或移除上市时间极短的标的。"
+            f"有效历史交易日不足（仅 {len(rets)} 天），无法进行严格样本外 Walk-Forward 回测。请减少回看年限或移除上市时间极短的标的。"
         )
 
     # Limit out-of-sample test span to requested `years`
@@ -313,10 +316,25 @@ def run_walk_forward_backtest(
     rebalance_count = 0
 
     def _compute_target_at(idx_pos: int) -> np.ndarray:
-        """Compute target weights strictly using data `<= idx_pos` (ZERO look-ahead)."""
+        """
+        Compute target weights strictly using data `<= idx_pos` (ZERO look-ahead).
+        Dynamic Asset Entry: only assets with >= 126 trading days of causal history up to `idx_pos`
+        are eligible; newer/unlisted tickers receive strictly 0.0% weight until eligible.
+        """
         win_start = max(0, idx_pos + 1 - estimation_window)
-        hist_r = rets.iloc[win_start : idx_pos + 1]
-        hist_p = prices.loc[hist_r.index]
+        hist_r_all = rets.iloc[win_start : idx_pos + 1]
+        eligible = [
+            sym
+            for sym in valid_tickers
+            if hist_r_all[sym].notna().sum() >= 126 and pd.notna(rets.iloc[idx_pos][sym])
+        ]
+        if len(eligible) < 2:
+            eligible = [sym for sym in valid_tickers if pd.notna(rets.iloc[idx_pos][sym])]
+        if len(eligible) < 2:
+            return np.zeros(n_assets, dtype=float)
+
+        hist_r = hist_r_all[eligible]
+        hist_p = prices.loc[hist_r.index, eligible]
         as_of = dates[idx_pos]
         rf_ann = float(rf_daily.iloc[idx_pos] * TRADING_DAYS_PER_YEAR)
 
@@ -338,7 +356,7 @@ def run_walk_forward_backtest(
             pit_mu_mode=pit_mu_mode,
             sec_fcf_cache=sec_fcf_cache,
         )
-        return _solve_step_weights(
+        sub_w = _solve_step_weights(
             mu_series=mu_pit,
             cov_df=cov_df,
             hist_rets=hist_r,
@@ -350,6 +368,11 @@ def run_walk_forward_backtest(
             allow_short=allow_short,
             max_leverage=max_leverage,
         )
+        full_w = np.zeros(n_assets, dtype=float)
+        sym_to_idx = {s: i for i, s in enumerate(valid_tickers)}
+        for j, sym in enumerate(eligible):
+            full_w[sym_to_idx[sym]] = sub_w[j]
+        return full_w
 
     # Initial allocation decided strictly at close of day `first_signal_idx`, active on `start_idx`
     target_w = _compute_target_at(first_signal_idx)
@@ -363,7 +386,7 @@ def run_walk_forward_backtest(
     # Walk-forward daily loop over out-of-sample days `t = start_idx .. len(rets)-1`
     for k in range(oos_len):
         t = start_idx + k
-        r_vec = rets.iloc[t].values.astype(float)
+        r_vec = np.nan_to_num(rets.iloc[t].values.astype(float), nan=0.0)
         rf_t = float(rf_daily.iloc[t])
 
         # 1. Realize day `t` return using weights determined at close of `t - 1` (STRICT 1-DAY LAG)
@@ -424,9 +447,8 @@ def run_walk_forward_backtest(
     annual_turnover = float(sum(turnover_events) / n_oos_years)
 
     # Benchmarks on exact same out-of-sample dates
-    # 1. Equal Weight (Quarterly Rebalanced)
-    ew_w = np.full(n_assets, 1.0 / n_assets)
-    ew_rets = _simulate_static_benchmark(rets.loc[oos_dates], ew_w, rebal_set, cost_bps)
+    # 1. Equal Weight (Quarterly Rebalanced across currently listed assets on each day)
+    ew_rets = _simulate_dynamic_equal_weight(rets.loc[oos_dates], rebal_set, cost_bps)
 
     # 2. Classic 60/40 (SPY/IEF), SPY Buy & Hold, and QQQ Buy & Hold
     bench_prices_needed = [b for b in ("SPY", "IEF", "QQQ") if b not in prices.columns]
@@ -537,6 +559,44 @@ def run_walk_forward_backtest(
             "CASH": round(float(cash_hist[-1]), 4),
         },
     }
+
+
+def _simulate_dynamic_equal_weight(
+    rets_df: pd.DataFrame,
+    rebal_set: set[pd.Timestamp],
+    cost_bps: float,
+) -> pd.Series:
+    """Equal-weight benchmark across assets with valid prices on each rebalance date."""
+    n_assets = rets_df.shape[1]
+    held = np.zeros(n_assets, dtype=float)
+    out = np.zeros(len(rets_df), dtype=float)
+    pending_cost = 0.0
+    initialized = False
+
+    for i, (dt, row) in enumerate(rets_df.iterrows()):
+        valid_mask = row.notna().values
+        r_vec = np.nan_to_num(row.values.astype(float), nan=0.0)
+        if not initialized:
+            n_val = int(valid_mask.sum())
+            if n_val > 0:
+                held = np.where(valid_mask, 1.0 / n_val, 0.0)
+                initialized = True
+        g_ret = float(held @ r_vec)
+        out[i] = g_ret - pending_cost
+        pending_cost = 0.0
+        drifted = held * (1.0 + r_vec) / max(1.0 + g_ret, 1e-6)
+        if dt in rebal_set:
+            n_val = int(valid_mask.sum())
+            if n_val > 0:
+                target_w = np.where(valid_mask, 1.0 / n_val, 0.0)
+                to = float(np.sum(np.abs(target_w - drifted)))
+                pending_cost = to * (cost_bps / 10000.0)
+                held = target_w
+            else:
+                held = drifted
+        else:
+            held = drifted
+    return pd.Series(out, index=rets_df.index)
 
 
 def _simulate_static_benchmark(

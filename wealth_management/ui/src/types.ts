@@ -53,7 +53,7 @@ export interface UniverseOverviewResponse {
   sample_correlation: MatrixData
   equity_curves: {
     dates: string[]
-    series: Record<string, number[]>
+    series: Record<string, (number | null)[]>
   }
 }
 

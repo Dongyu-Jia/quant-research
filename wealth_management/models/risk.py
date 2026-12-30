@@ -274,57 +274,65 @@ def build_risk_model(
       - 'exp_cov'                     : Exponentially weighted covariance (PyPortfolioOpt)
       - 'sample'                      : Raw sample covariance (baseline for comparison)
     """
-    clean_rets = returns.dropna(how="any")
-    if len(clean_rets) < 30:
-        clean_rets = returns.fillna(0.0)
+    # Keep full non-empty history so newer listings (e.g., QQQI) do not truncate older assets' volatility or long correlations
+    full_rets = returns.dropna(how="all")
+    common_rets = full_rets.dropna(how="any")
+    if len(common_rets) < 40:
+        common_rets = full_rets.fillna(0.0)
 
-    tickers = list(clean_rets.columns)
-    n_obs, n_assets = clean_rets.shape
+    tickers = list(full_rets.columns)
+    n_obs = int(len(full_rets))
+    n_assets = len(tickers)
 
-    # 1. Forecast asset volatilities
+    # 1. Forecast asset volatilities using each asset's full available history
     vol_out = forecast_asset_volatilities(
-        clean_rets,
+        full_rets,
         vol_model=vol_model,
         ohlc=ohlc,
         fast_mode=fast_mode,
     )
     sigma_vec = vol_out["selected_vols"].loc[tickers].values
 
-    # 2. Sample baseline covariance & correlation (for denoising comparison)
-    sample_cov_mat = clean_rets.cov().values * TRADING_DAYS_PER_YEAR
-    sample_corr_mat = _cov_to_corr(sample_cov_mat)
+    # 2. Pairwise sample correlation & covariance baseline
+    sample_corr_df = full_rets.corr(min_periods=40).fillna(0.0)
+    sample_corr_mat = sample_corr_df.loc[tickers, tickers].values.copy()
+    np.fill_diagonal(sample_corr_mat, 1.0)
+    sample_corr_mat = 0.5 * (sample_corr_mat + sample_corr_mat.T)
+    sample_vols = np.array([full_rets[t].dropna().std() * np.sqrt(TRADING_DAYS_PER_YEAR) for t in tickers], dtype=float)
+    sample_cov_mat = np.outer(sample_vols, sample_vols) * sample_corr_mat
 
     # 3. Construct multi-horizon weighted blend correlation (Short EWMA + Long Sample + Crisis Regime)
     w_short, w_long, w_crisis = blend_weights
     w_sum = max(w_short + w_long + w_crisis, 1e-9)
     w_short, w_long, w_crisis = w_short / w_sum, w_long / w_sum, w_crisis / w_sum
 
-    # Short-horizon EWMA correlation via PyPortfolioOpt exp_cov
+    # Short-horizon EWMA correlation on recent common dates via PyPortfolioOpt exp_cov
     try:
-        exp_cov_df = pf_risk.exp_cov(clean_rets, returns_data=True, span=60, frequency=TRADING_DAYS_PER_YEAR)
+        exp_cov_df = pf_risk.exp_cov(common_rets, returns_data=True, span=60, frequency=TRADING_DAYS_PER_YEAR)
         short_corr = _cov_to_corr(exp_cov_df.loc[tickers, tickers].values)
     except Exception:
         short_corr = sample_corr_mat
 
     # Crisis-regime correlation: top 15% highest-turbulence days of equal-weight market move
-    ew_ret = clean_rets.mean(axis=1)
+    ew_ret = full_rets.mean(axis=1, skipna=True)
     thresh = float(ew_ret.abs().quantile(0.85))
-    crisis_rets = clean_rets.loc[ew_ret.abs() >= thresh]
+    crisis_rets = full_rets.loc[ew_ret.abs() >= thresh]
     if len(crisis_rets) >= max(n_assets + 5, 25):
-        crisis_corr = _cov_to_corr(crisis_rets.cov().values)
+        c_corr = crisis_rets.corr(min_periods=20).fillna(pd.DataFrame(sample_corr_mat, index=tickers, columns=tickers))
+        crisis_corr = _cov_to_corr(c_corr.loc[tickers, tickers].values)
     else:
         crisis_corr = sample_corr_mat
 
     blended_corr = w_short * short_corr + w_long * sample_corr_mat + w_crisis * crisis_corr
     blended_corr = _cov_to_corr(blended_corr)
 
-    # Fit sklearn LedoitWolf on standardized returns to get analytical shrinkage intensity
-    std_rets = (clean_rets - clean_rets.mean()) / (clean_rets.std().replace(0, 1.0))
+    # Fit sklearn LedoitWolf on common standardized returns to get analytical shrinkage intensity
+    std_rets = (common_rets - common_rets.mean()) / (common_rets.std().replace(0, 1.0))
     lw_corr_fit = LedoitWolf(assume_centered=True).fit(std_rets.values)
     lw_shrinkage = float(np.clip(lw_corr_fit.shrinkage_, 0.0, 0.85))
 
-    # Marchenko-Pastur theoretical upper edge
-    q = max(float(n_obs) / max(n_assets, 1), 1.05)
+    # Marchenko-Pastur theoretical upper edge (based on common overlap sample size)
+    q = max(float(len(common_rets)) / max(n_assets, 1), 1.05)
     mp_lambda_plus = float((1.0 + np.sqrt(1.0 / q)) ** 2)
 
     shrinkage_used: float | None = None
@@ -335,16 +343,16 @@ def build_risk_model(
         cov_mat = np.outer(sigma_vec, sigma_vec) * target_corr
         shrinkage_used = lw_shrinkage
     elif cov_model == "weighted_blend_rmt":
-        target_corr, mp_lambda_plus, _, _ = _rmt_marchenko_pastur_denoise(blended_corr, n_obs)
+        target_corr, mp_lambda_plus, _, _ = _rmt_marchenko_pastur_denoise(blended_corr, len(common_rets))
         cov_mat = np.outer(sigma_vec, sigma_vec) * target_corr
     elif cov_model == "ledoit_wolf":
-        lw_full = LedoitWolf().fit(clean_rets.values)
+        lw_full = LedoitWolf().fit(common_rets.values)
         lw_corr = _cov_to_corr(lw_full.covariance_)
         target_corr = lw_corr
         cov_mat = np.outer(sigma_vec, sigma_vec) * target_corr
         shrinkage_used = float(lw_full.shrinkage_)
     elif cov_model == "oas":
-        oas_fit = OAS().fit(clean_rets.values)
+        oas_fit = OAS().fit(common_rets.values)
         target_corr = _cov_to_corr(oas_fit.covariance_)
         cov_mat = np.outer(sigma_vec, sigma_vec) * target_corr
         shrinkage_used = float(oas_fit.shrinkage_)
@@ -363,7 +371,7 @@ def build_risk_model(
     denoised_eigs = np.sort(np.linalg.eigvalsh(final_corr))[::-1]
 
     # Rolling volatility history for equal-weight portfolio (EWMA 0.94 vs 60d rolling) for chart
-    port_ew = clean_rets.mean(axis=1)
+    port_ew = full_rets.mean(axis=1, skipna=True).dropna()
     roll60 = (port_ew.rolling(60).std() * np.sqrt(TRADING_DAYS_PER_YEAR)).dropna()
     ewma94_s = ewma_volatility_series(port_ew, lam=0.94).reindex(roll60.index)
     ewma97_s = ewma_volatility_series(port_ew, lam=0.97).reindex(roll60.index)

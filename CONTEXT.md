@@ -4,6 +4,7 @@
 - Address the user as **总督**.
 - **Jurisdiction / Compliance**: US-compliant accounts only (no offshore Binance/OKX/Bybit derivatives, no Polymarket). Legally accessible venues: US Equities/Options/Futures (IBKR Pro), US-regulated crypto perps/futures (Coinbase Financial Markets, Kraken Pro, CME), US-regulated prediction markets (Kalshi).
 - **Execution style**: Make sensible micro-decisions autonomously; avoid asking trivial choices.
+- **Preferred Default Universe (Track 1)**: Growth (`QQQ`, `QLD`, `XLG`), Gold (`GLD`), High-Income / Dividend / MLP / BDC / Option-Income (`SCHD`, `EPD`, `MO`, `MPLX`, `MAIN`, `ARCC`, `HTGC`, `QQQI`; alternate BDCs in catalog: `BXSL`, `OBDC`, `CSWC`), Cash & Treasuries (`SGOV`, `TLT`).
 
 ## Strict Two-Track Architecture
 The repository is intentionally split into **two completely independent tracks** (separate code, data tiers, risk models, and evaluation criteria):

@@ -37,7 +37,11 @@ import type {
 
 type TabId = 'universe' | 'risk' | 'mu' | 'solver' | 'backtest' | 'execution'
 
-const DEFAULT_TICKERS = ['SPY', 'QQQ', 'TLT', 'IEF', 'GLD', 'DBC', 'QUAL', 'AAPL', 'MSFT', 'NVDA']
+const DEFAULT_TICKERS = [
+  'QQQ', 'QLD', 'GLD', 'XLG',
+  'SCHD', 'EPD', 'MO', 'MPLX', 'MAIN', 'ARCC', 'HTGC', 'QQQI',
+  'SGOV', 'TLT',
+]
 
 const NAV_ITEMS: { id: TabId; num: string; label: string; sub: string; icon: React.FC<any> }[] = [
   { id: 'universe', num: '1', label: '标的池 & 历史协方差', sub: '过滤 · 手动 ≤20 标的', icon: Layers },
