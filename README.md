@@ -18,11 +18,18 @@ Private quantitative research repository strictly separated into two independent
 
 ```text
 quant-research/
-├── docs/                  # Theoretical notes, math derivations, data maps
-├── wealth_management/     # Track 1: Long/medium-term asset allocation & fundamentals
-│   ├── data/
-│   ├── models/
-│   └── portfolios/
+├── Dockerfile             # Multi-stage cloud production container (Cloud Run / Fly.io / VPS)
+├── docker-compose.yml     # Workbench + optional headless IB Gateway (private network)
+├── .env.example           # Env template (LLM keys, cloud auth password, IBKR/Alpaca)
+├── docs/                  # Theoretical notes, math derivations, data maps, cloud/IBKR guide
+├── scripts/               # Local launcher & Google Cloud Run deployment scripts
+├── wealth_management/     # Track 1: Long/medium-term asset allocation, fundamentals & execution
+│   ├── data/              # yfinance, FRED, SEC EDGAR PIT FCF, Yahoo RSS news, Universe filter
+│   ├── models/            # arch GARCH/EWMA + Ledoit-Wolf/RMT cov, 5-source mu, Kelly/Unlevered solvers
+│   ├── portfolios/        # Strict anti-lookahead walk-forward backtest engine
+│   ├── execution/         # One-click rebalance engine (IBKR ib_async, Alpaca REST, PaperSim)
+│   ├── api/               # FastAPI server + optional cloud Basic Auth middleware
+│   └── ui/                # React + TypeScript + Tailwind + Plotly workbench
 └── microstructure/        # Track 2: Short-term structural arbitrage & market microstructure
     ├── data/
     ├── signals/

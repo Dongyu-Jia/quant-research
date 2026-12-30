@@ -14,14 +14,21 @@ env/
 # Secrets & local config
 .env
 .env.*
+!.env.example
 *.key
 *.pem
 
 # Data & artifacts
 data/raw/
+wealth_management/data/cache/
 *.parquet
 *.h5
 *.csv
+*.db
+
+# Frontend
+node_modules/
+wealth_management/ui/dist/
 
 # OS
 .DS_Store

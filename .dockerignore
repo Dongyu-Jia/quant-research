@@ -1,0 +1,11 @@
+.git
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.env
+.env.*
+wealth_management/data/cache
+wealth_management/ui/node_modules
+wealth_management/ui/dist
+.DS_Store

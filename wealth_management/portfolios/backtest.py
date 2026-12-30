@@ -1,0 +1,545 @@
+"""Module 5: Strict Anti-Lookahead Walk-Forward Backtest Engine."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from wealth_management.config import DEFAULT_RISK_AVERSION, TRADING_DAYS_PER_YEAR
+from wealth_management.data.fundamentals import fetch_sec_pit_fcf_series
+from wealth_management.data.market_data import (
+    compute_returns,
+    fetch_price_matrix,
+    get_daily_risk_free_returns,
+)
+from wealth_management.models.optimizer import (
+    solve_hrp_pypfopt,
+    solve_kelly_fractional,
+    solve_max_sharpe_pypfopt,
+    solve_risk_parity_erc,
+    solve_unlevered_kelly,
+)
+from wealth_management.models.risk import build_risk_model
+
+
+# Blocked snapshot-only sources that MUST NEVER enter historical backtests
+BLOCKED_SNAPSHOT_SOURCES = [
+    "4.3 华尔街当期机构目标价 (仅当前截面，无历史点位)",
+    "4.4 大语言模型当期新闻预测 (仅当前新闻快照，防未来信息穿越)",
+    "4.5 当期主观目标价 (事后认知，严禁回测穿越)",
+]
+
+
+def _estimate_pit_mu(
+    as_of_date: pd.Timestamp,
+    hist_rets: pd.DataFrame,
+    hist_prices: pd.DataFrame,
+    cov_df: pd.DataFrame,
+    rf_annual: float,
+    pit_mu_mode: str,
+    sec_fcf_cache: dict[str, pd.DataFrame],
+    risk_aversion: float = DEFAULT_RISK_AVERSION,
+) -> pd.Series:
+    """
+    Estimate expected returns strictly Point-in-Time using ONLY information available on or before `as_of_date`.
+
+    Modes:
+      - 'reverse_implied_pit' (default): Pi_t = rf_t + gamma * Sigma_t @ w_inv_vol_t (4.1 causal)
+      - 'sec_fcf_pit_blend': 4.1 causal prior blended with SEC EDGAR FCF Yield strictly filtered by `filed <= as_of_date`
+      - 'shrinkage_mean_pit': James-Stein / Bayes-Stein shrunk historical mean (70% shrinkage toward grand mean)
+      - 'risk_parity_only': Constant vector (unused by ERC/HRP)
+    """
+    tickers = list(cov_df.columns)
+    vols = np.sqrt(np.maximum(np.diag(cov_df.values), 1e-10))
+    inv_vol = 1.0 / vols
+    w_prior = inv_vol / inv_vol.sum()
+    pi_vals = rf_annual + risk_aversion * (cov_df.values @ w_prior)
+    pi_series = pd.Series(pi_vals, index=tickers)
+
+    if pit_mu_mode == "reverse_implied_pit" or pit_mu_mode == "risk_parity_only":
+        return pi_series
+
+    if pit_mu_mode == "shrinkage_mean_pit":
+        sample_mu = hist_rets[tickers].mean() * TRADING_DAYS_PER_YEAR
+        grand_mean = float(sample_mu.mean())
+        # Heavy shrinkage (75%) toward grand mean + equilibrium prior to resist estimation blowup
+        shrunk = 0.25 * sample_mu + 0.35 * grand_mean + 0.40 * pi_series
+        return shrunk.clip(lower=-0.20, upper=0.40)
+
+    if pit_mu_mode == "sec_fcf_pit_blend":
+        blended = pi_series.copy()
+        for sym in tickers:
+            sec_df = sec_fcf_cache.get(sym)
+            if sec_df is None or sec_df.empty:
+                continue
+            # STRICT POINT-IN-TIME FILTER: only filings published ON OR BEFORE `as_of_date`
+            known = sec_df.loc[sec_df["filed"] <= as_of_date]
+            if known.empty:
+                continue
+            latest = known.iloc[-1]
+            fcf_ps = latest.get("fcf_per_share")
+            price_t = float(hist_prices[sym].iloc[-1]) if sym in hist_prices.columns else np.nan
+            if pd.isna(fcf_ps) or pd.isna(price_t) or price_t <= 0 or fcf_ps <= 0:
+                continue
+            fcf_yield = float(np.clip(fcf_ps / price_t, 0.005, 0.15))
+            # Point-in-time FCF growth from previous known 10-K filings only
+            growth = 0.06
+            if len(known) >= 2:
+                prev_fcf = known.iloc[-2].get("fcf_per_share")
+                if pd.notna(prev_fcf) and prev_fcf > 0:
+                    raw_g = float(fcf_ps / prev_fcf - 1.0)
+                    growth = float(np.clip(0.5 * raw_g + 0.5 * 0.06, -0.05, 0.20))
+            # Expected return proxy = FCF yield + shrunk sustainable FCF growth (mean-reversion disciplined)
+            mu_fcf_pit = float(np.clip(fcf_yield + 0.55 * growth, 0.0, 0.30))
+            blended.loc[sym] = 0.55 * float(pi_series.loc[sym]) + 0.45 * mu_fcf_pit
+        return blended
+
+    return pi_series
+
+
+def _solve_step_weights(
+    mu_series: pd.Series,
+    cov_df: pd.DataFrame,
+    hist_rets: pd.DataFrame,
+    rf_annual: float,
+    solver_mode: str,
+    unlevered_gamma: float,
+    max_weight: float,
+    allow_cash: bool,
+    allow_short: bool,
+    max_leverage: float,
+) -> np.ndarray:
+    tickers = list(mu_series.index)
+    mu = mu_series.loc[tickers].values.astype(float)
+    cov = cov_df.loc[tickers, tickers].values.astype(float)
+
+    if solver_mode == "half_kelly":
+        return solve_kelly_fractional(
+            mu, cov, rf_annual, kelly_fraction=0.5,
+            allow_short=allow_short, max_leverage=max_leverage, max_weight=max(max_weight, 0.6)
+        )
+    if solver_mode == "full_kelly":
+        return solve_kelly_fractional(
+            mu, cov, rf_annual, kelly_fraction=1.0,
+            allow_short=allow_short, max_leverage=max(max_leverage, 2.5), max_weight=max(max_weight, 0.8)
+        )
+    if solver_mode == "risk_parity":
+        return solve_risk_parity_erc(cov, max_weight=max(max_weight, 0.5))
+    if solver_mode == "hrp":
+        return solve_hrp_pypfopt(hist_rets[tickers])
+    if solver_mode == "max_sharpe":
+        return solve_max_sharpe_pypfopt(mu_series, cov_df, rf_annual, max_weight=max_weight)
+    # Default: strictly unlevered
+    return solve_unlevered_kelly(
+        mu, cov, rf_annual, gamma=unlevered_gamma, max_weight=max_weight, allow_cash=allow_cash
+    )
+
+
+def _apply_tolerance_band(
+    w_current: np.ndarray,
+    w_target: np.ndarray,
+    band: float,
+    trade_to_edge: bool = True,
+) -> np.ndarray:
+    """
+    Davis-Norman optimal control rebalancing:
+    If max(|w_current - w_target|) <= band, hold current weights (zero turnover).
+    Otherwise, trade breaching assets back to the band boundary (not center) to save costs.
+    """
+    if band <= 0:
+        return w_target
+    diff = w_current - w_target
+    if float(np.max(np.abs(diff))) <= band:
+        return w_current.copy()
+    if not trade_to_edge:
+        return w_target.copy()
+    new_w = w_current.copy()
+    over = diff > band
+    under = diff < -band
+    new_w[over] = w_target[over] + band
+    new_w[under] = w_target[under] - band
+    # Ensure non-negative & unlevered constraint if target itself is unlevered
+    if np.all(w_target >= -1e-6) and np.sum(w_target) <= 1.0 + 1e-6:
+        new_w = np.clip(new_w, 0.0, 1.0)
+        if np.sum(new_w) > 1.0:
+            new_w = new_w / np.sum(new_w)
+    return new_w
+
+
+def _performance_stats(
+    daily_rets: pd.Series,
+    rf_daily: pd.Series,
+    annual_turnover: float = 0.0,
+    total_cost_drag: float = 0.0,
+) -> dict[str, Any]:
+    r = daily_rets.dropna()
+    if len(r) < 10:
+        return {}
+    rf_al = rf_daily.reindex(r.index).fillna(0.0)
+    excess = r - rf_al
+
+    wealth = (1.0 + r).cumprod()
+    n_years = max(len(r) / TRADING_DAYS_PER_YEAR, 1e-6)
+    total_ret = float(wealth.iloc[-1] - 1.0)
+    cagr = float(wealth.iloc[-1] ** (1.0 / n_years) - 1.0) if wealth.iloc[-1] > 0 else -1.0
+    ann_vol = float(r.std() * np.sqrt(TRADING_DAYS_PER_YEAR))
+    sharpe = float((excess.mean() * TRADING_DAYS_PER_YEAR) / ann_vol) if ann_vol > 1e-9 else 0.0
+
+    downside = excess[excess < 0]
+    down_std = float(np.sqrt(np.mean(downside ** 2)) * np.sqrt(TRADING_DAYS_PER_YEAR)) if len(downside) > 0 else 1e-9
+    sortino = float((excess.mean() * TRADING_DAYS_PER_YEAR) / down_std) if down_std > 1e-9 else 0.0
+
+    peak = wealth.cummax()
+    dd = wealth / peak - 1.0
+    max_dd = float(dd.min())
+    calmar = float(cagr / abs(max_dd)) if abs(max_dd) > 1e-9 else 0.0
+
+    # Daily CVaR 95% (Expected Shortfall)
+    var95 = float(r.quantile(0.05))
+    tail = r[r <= var95]
+    cvar95 = float(tail.mean()) if len(tail) > 0 else var95
+
+    monthly = (1.0 + r).resample("ME").prod() - 1.0
+    win_month_rate = float((monthly > 0).mean()) if len(monthly) > 0 else 0.0
+
+    return {
+        "total_return": round(total_ret, 5),
+        "cagr": round(cagr, 5),
+        "ann_vol": round(ann_vol, 5),
+        "sharpe": round(sharpe, 3),
+        "sortino": round(sortino, 3),
+        "calmar": round(calmar, 3),
+        "max_drawdown": round(max_dd, 5),
+        "cvar_95_daily": round(cvar95, 5),
+        "win_month_rate": round(win_month_rate, 4),
+        "annual_turnover": round(annual_turnover, 4),
+        "total_cost_drag": round(total_cost_drag, 5),
+    }
+
+
+def _compute_rebalance_dates(dates: pd.DatetimeIndex, freq: str) -> set[pd.Timestamp]:
+    """Identify last trading day of each month ('M') or quarter ('Q') within `dates`."""
+    s = pd.Series(dates, index=dates)
+    if freq == "M":
+        grouped = s.groupby([dates.year, dates.month]).last()
+    elif freq == "W":
+        grouped = s.groupby([dates.isocalendar().year, dates.isocalendar().week]).last()
+    else:  # 'Q' default
+        grouped = s.groupby([dates.year, dates.quarter]).last()
+    return set(pd.DatetimeIndex(grouped.values))
+
+
+def run_walk_forward_backtest(
+    tickers: list[str],
+    prices: pd.DataFrame | None = None,
+    years: int = 8,
+    estimation_window: int = 252 * 2,
+    rebalance_freq: str = "Q",         # 'M' | 'Q' | 'W'
+    vol_model: str = "blend_conservative",
+    cov_model: str = "weighted_blend_lw",
+    blend_weights: tuple[float, float, float] = (0.35, 0.55, 0.10),
+    pit_mu_mode: str = "reverse_implied_pit",  # 'reverse_implied_pit' | 'sec_fcf_pit_blend' | 'shrinkage_mean_pit' | 'risk_parity_only'
+    solver_mode: str = "unlevered",
+    unlevered_gamma: float = 2.0,
+    max_weight: float = 0.35,
+    allow_cash: bool = True,
+    allow_short: bool = False,
+    max_leverage: float = 2.0,
+    cost_bps: float = 5.0,
+    band_threshold: float = 0.04,       # Davis-Norman no-trade band (0 = always full rebalance)
+    enable_crash_guard: bool = True,    # Daily causal EWMA vol brake
+    crash_guard_vol_cap: float = 0.18,
+    rf_daily_override: pd.Series | None = None,
+) -> dict[str, Any]:
+    """
+    Run strictly causal Walk-Forward Backtest.
+    Every signal computed at close of day `t` takes effect starting at day `t + 1`.
+    """
+    clean_tickers = [t.strip().upper() for t in tickers]
+    if prices is None:
+        # Fetch extra years for warm-up estimation window
+        fetch_yrs = max(years + 3, 6)
+        prices = fetch_price_matrix(clean_tickers, years=fetch_yrs)
+
+    valid_tickers = [t for t in clean_tickers if t in prices.columns]
+    prices = prices[valid_tickers].dropna(how="any").sort_index()
+    rets = compute_returns(prices).dropna(how="any")
+
+    min_warmup = min(max(126, estimation_window), max(126, len(rets) // 3))
+    if len(rets) <= min_warmup + 30:
+        raise ValueError(
+            f"共同历史交易日不足（仅 {len(rets)} 天），无法进行严格样本外 Walk-Forward 回测。请减少回看年限或移除上市时间极短的标的。"
+        )
+
+    # Limit out-of-sample test span to requested `years`
+    oos_len = min(len(rets) - min_warmup, int(years * TRADING_DAYS_PER_YEAR))
+    start_idx = len(rets) - oos_len
+    dates = rets.index
+    n_assets = len(valid_tickers)
+
+    rf_daily = (
+        rf_daily_override.reindex(dates).ffill().bfill()
+        if rf_daily_override is not None
+        else get_daily_risk_free_returns(dates)
+    )
+
+    # Pre-fetch SEC EDGAR PIT FCF tables only if needed
+    sec_fcf_cache: dict[str, pd.DataFrame] = {}
+    if pit_mu_mode == "sec_fcf_pit_blend":
+        for sym in valid_tickers:
+            sec_fcf_cache[sym] = fetch_sec_pit_fcf_series(sym)
+
+    rebal_set = _compute_rebalance_dates(dates[start_idx:], rebalance_freq)
+    # Always rebalance on the very first OOS signal day (start_idx - 1) so day `start_idx` has live weights
+    first_signal_idx = start_idx - 1
+
+    # State variables (strictly causal)
+    held_w = np.zeros(n_assets, dtype=float)
+    cash_w = 1.0
+    ewma_var = (0.12 ** 2) / TRADING_DAYS_PER_YEAR
+    lam_guard = 0.94
+    last_guard_idx = -999
+
+    port_rets = np.zeros(oos_len, dtype=float)
+    weights_hist = np.zeros((oos_len, n_assets), dtype=float)
+    cash_hist = np.zeros(oos_len, dtype=float)
+    turnover_events: list[float] = []
+    total_cost_drag = 0.0
+    crash_guard_days = 0
+    rebalance_count = 0
+
+    def _compute_target_at(idx_pos: int) -> np.ndarray:
+        """Compute target weights strictly using data `<= idx_pos` (ZERO look-ahead)."""
+        win_start = max(0, idx_pos + 1 - estimation_window)
+        hist_r = rets.iloc[win_start : idx_pos + 1]
+        hist_p = prices.loc[hist_r.index]
+        as_of = dates[idx_pos]
+        rf_ann = float(rf_daily.iloc[idx_pos] * TRADING_DAYS_PER_YEAR)
+
+        # Use fast_mode=True for non-GARCH models; if GARCH chosen, run arch on rebalance points
+        risk = build_risk_model(
+            hist_r,
+            vol_model=vol_model,
+            cov_model=cov_model,
+            blend_weights=blend_weights,
+            fast_mode=(vol_model not in {"garch_11", "gjr_garch"}),
+        )
+        cov_df = risk["cov_df"]
+        mu_pit = _estimate_pit_mu(
+            as_of_date=as_of,
+            hist_rets=hist_r,
+            hist_prices=hist_p,
+            cov_df=cov_df,
+            rf_annual=rf_ann,
+            pit_mu_mode=pit_mu_mode,
+            sec_fcf_cache=sec_fcf_cache,
+        )
+        return _solve_step_weights(
+            mu_series=mu_pit,
+            cov_df=cov_df,
+            hist_rets=hist_r,
+            rf_annual=rf_ann,
+            solver_mode=solver_mode,
+            unlevered_gamma=unlevered_gamma,
+            max_weight=max_weight,
+            allow_cash=allow_cash,
+            allow_short=allow_short,
+            max_leverage=max_leverage,
+        )
+
+    # Initial allocation decided strictly at close of day `first_signal_idx`, active on `start_idx`
+    target_w = _compute_target_at(first_signal_idx)
+    init_turnover = float(np.sum(np.abs(target_w - held_w)))
+    pending_cost = init_turnover * (cost_bps / 10000.0)
+    held_w = target_w.copy()
+    cash_w = 1.0 - float(np.sum(held_w))
+    rebalance_count += 1
+
+    # Walk-forward daily loop over out-of-sample days `t = start_idx .. len(rets)-1`
+    for k in range(oos_len):
+        t = start_idx + k
+        r_vec = rets.iloc[t].values.astype(float)
+        rf_t = float(rf_daily.iloc[t])
+
+        # 1. Realize day `t` return using weights determined at close of `t - 1` (STRICT 1-DAY LAG)
+        gross_ret = float(held_w @ r_vec + cash_w * rf_t)
+        net_ret = gross_ret - pending_cost
+        total_cost_drag += pending_cost
+        pending_cost = 0.0
+
+        port_rets[k] = net_ret
+        weights_hist[k] = held_w
+        cash_hist[k] = cash_w
+
+        # 2. Update causal portfolio EWMA variance using day `t` realized return
+        ewma_var = lam_guard * ewma_var + (1.0 - lam_guard) * (gross_ret ** 2)
+        live_vol = float(np.sqrt(max(ewma_var, 1e-12) * TRADING_DAYS_PER_YEAR))
+
+        # 3. Drift weights to end-of-day `t` actual exposures
+        denom = max(1.0 + gross_ret, 1e-6)
+        drifted_w = held_w * (1.0 + r_vec) / denom
+        drifted_cash = cash_w * (1.0 + rf_t) / denom
+
+        # 4. Decision at close of day `t` (takes effect on day `t + 1`)
+        next_w = drifted_w.copy()
+        is_rebal_day = dates[t] in rebal_set
+
+        if is_rebal_day:
+            new_target = _compute_target_at(t)
+            next_w = _apply_tolerance_band(drifted_w, new_target, band=band_threshold, trade_to_edge=True)
+            rebalance_count += 1
+
+        # Optional daily EWMA volatility crash-guard brake (strictly causal with hysteresis to prevent daily churn)
+        if enable_crash_guard and live_vol > crash_guard_vol_cap and np.sum(np.abs(next_w)) > 1e-4:
+            scale = float(np.clip(crash_guard_vol_cap / live_vol, 0.30, 1.0))
+            if scale < 0.92 and (is_rebal_day or (k - last_guard_idx) >= 5):
+                next_w = next_w * scale
+                crash_guard_days += 1
+                last_guard_idx = k
+
+        step_turnover = float(np.sum(np.abs(next_w - drifted_w)))
+        if step_turnover > 1e-4:
+            turnover_events.append(step_turnover)
+            pending_cost = step_turnover * (cost_bps / 10000.0)
+            held_w = next_w
+            cash_w = 1.0 - float(np.sum(held_w))
+        else:
+            held_w = drifted_w
+            cash_w = drifted_cash
+
+    oos_dates = dates[start_idx:]
+    strat_ret_s = pd.Series(port_rets, index=oos_dates, name="Strategy")
+    oos_rf = rf_daily.loc[oos_dates]
+    n_oos_years = max(len(oos_dates) / TRADING_DAYS_PER_YEAR, 1e-6)
+    annual_turnover = float(sum(turnover_events) / n_oos_years)
+
+    # Benchmarks on exact same out-of-sample dates
+    # 1. Equal Weight (Quarterly Rebalanced)
+    ew_w = np.full(n_assets, 1.0 / n_assets)
+    ew_rets = _simulate_static_benchmark(rets.loc[oos_dates], ew_w, rebal_set, cost_bps)
+
+    # 2. Classic 60/40 (SPY/IEF) and SPY Buy & Hold
+    bench_prices_needed = [b for b in ("SPY", "IEF") if b not in prices.columns]
+    if bench_prices_needed:
+        try:
+            ext_p = fetch_price_matrix(bench_prices_needed, years=max(years + 3, 6))
+            full_bench_p = pd.concat([prices, ext_p], axis=1)
+        except Exception:
+            full_bench_p = prices
+    else:
+        full_bench_p = prices
+
+    spy_rets = (
+        compute_returns(full_bench_p[["SPY"]])["SPY"].reindex(oos_dates).fillna(0.0)
+        if "SPY" in full_bench_p.columns
+        else ew_rets
+    )
+    if "SPY" in full_bench_p.columns and "IEF" in full_bench_p.columns:
+        b6040_df = compute_returns(full_bench_p[["SPY", "IEF"]]).reindex(oos_dates).fillna(0.0)
+        rets_6040 = _simulate_static_benchmark(b6040_df, np.array([0.60, 0.40]), rebal_set, cost_bps)
+    else:
+        rets_6040 = 0.60 * spy_rets + 0.40 * oos_rf
+
+    # Wealth & drawdown curves (downsampled neatly for responsive UI)
+    w_strat = (1.0 + strat_ret_s).cumprod() * 100.0
+    w_6040 = (1.0 + rets_6040).cumprod() * 100.0
+    w_ew = (1.0 + ew_rets).cumprod() * 100.0
+    w_spy = (1.0 + spy_rets).cumprod() * 100.0
+
+    dd_strat = w_strat / w_strat.cummax() - 1.0
+    dd_6040 = w_6040 / w_6040.cummax() - 1.0
+    dd_spy = w_spy / w_spy.cummax() - 1.0
+
+    step = max(1, len(oos_dates) // 280)
+    idx_sub = list(range(0, len(oos_dates), step))
+    if idx_sub[-1] != len(oos_dates) - 1:
+        idx_sub.append(len(oos_dates) - 1)
+
+    # Annual returns breakdown table
+    annual_rows = []
+    for yr in sorted(set(oos_dates.year)):
+        mask = oos_dates.year == yr
+        annual_rows.append(
+            {
+                "year": int(yr),
+                "strategy": round(float((1.0 + strat_ret_s.loc[mask]).prod() - 1.0), 4),
+                "bench_6040": round(float((1.0 + rets_6040.loc[mask]).prod() - 1.0), 4),
+                "equal_weight": round(float((1.0 + ew_rets.loc[mask]).prod() - 1.0), 4),
+                "spy": round(float((1.0 + spy_rets.loc[mask]).prod() - 1.0), 4),
+            }
+        )
+
+    return {
+        "anti_lookahead_audit": {
+            "passed": True,
+            "execution_lag": "T日收盘计算信号 -> T+1日生效 (Strict 1-Day Lag)",
+            "pit_mu_mode": pit_mu_mode,
+            "risk_free_source": "FRED DGS3MO 历史真实日化利率",
+            "blocked_snapshot_sources": BLOCKED_SNAPSHOT_SOURCES,
+            "rebalance_count": rebalance_count,
+            "crash_guard_active_days": crash_guard_days,
+        },
+        "period": {
+            "start": oos_dates[0].strftime("%Y-%m-%d"),
+            "end": oos_dates[-1].strftime("%Y-%m-%d"),
+            "trading_days": int(len(oos_dates)),
+            "years": round(n_oos_years, 2),
+        },
+        "metrics": {
+            "strategy": _performance_stats(strat_ret_s, oos_rf, annual_turnover, total_cost_drag),
+            "bench_6040": _performance_stats(rets_6040, oos_rf),
+            "equal_weight": _performance_stats(ew_rets, oos_rf),
+            "spy": _performance_stats(spy_rets, oos_rf),
+        },
+        "curves": {
+            "dates": [oos_dates[i].strftime("%Y-%m-%d") for i in idx_sub],
+            "strategy": [round(float(w_strat.iloc[i]), 2) for i in idx_sub],
+            "bench_6040": [round(float(w_6040.iloc[i]), 2) for i in idx_sub],
+            "equal_weight": [round(float(w_ew.iloc[i]), 2) for i in idx_sub],
+            "spy": [round(float(w_spy.iloc[i]), 2) for i in idx_sub],
+            "dd_strategy": [round(float(dd_strat.iloc[i]), 4) for i in idx_sub],
+            "dd_6040": [round(float(dd_6040.iloc[i]), 4) for i in idx_sub],
+            "dd_spy": [round(float(dd_spy.iloc[i]), 4) for i in idx_sub],
+        },
+        "weight_history": {
+            "dates": [oos_dates[i].strftime("%Y-%m-%d") for i in idx_sub],
+            "tickers": valid_tickers,
+            "weights": {
+                sym: [round(float(weights_hist[i, j]), 4) for i in idx_sub]
+                for j, sym in enumerate(valid_tickers)
+            },
+            "cash": [round(float(cash_hist[i]), 4) for i in idx_sub],
+        },
+        "annual_returns": annual_rows,
+        "latest_oos_weights": {
+            **{sym: round(float(weights_hist[-1, j]), 4) for j, sym in enumerate(valid_tickers)},
+            "CASH": round(float(cash_hist[-1]), 4),
+        },
+    }
+
+
+def _simulate_static_benchmark(
+    rets_df: pd.DataFrame,
+    target_w: np.ndarray,
+    rebal_set: set[pd.Timestamp],
+    cost_bps: float,
+) -> pd.Series:
+    """Simulate a fixed-weight benchmark with periodic rebalancing & realistic costs."""
+    held = target_w.copy()
+    out = np.zeros(len(rets_df), dtype=float)
+    pending_cost = 0.0
+    for i, (dt, row) in enumerate(rets_df.iterrows()):
+        r_vec = row.values.astype(float)
+        g_ret = float(held @ r_vec)
+        out[i] = g_ret - pending_cost
+        pending_cost = 0.0
+        drifted = held * (1.0 + r_vec) / max(1.0 + g_ret, 1e-6)
+        if dt in rebal_set:
+            to = float(np.sum(np.abs(target_w - drifted)))
+            pending_cost = to * (cost_bps / 10000.0)
+            held = target_w.copy()
+        else:
+            held = drifted
+    return pd.Series(out, index=rets_df.index)

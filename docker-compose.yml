@@ -1,0 +1,49 @@
+services:
+  wealth-workbench:
+    build: .
+    container_name: quant-wealth-workbench
+    restart: unless-stopped
+    ports:
+      - "${WM_PORT:-8501}:8501"
+    env_file:
+      - .env
+    environment:
+      - WM_HOST=0.0.0.0
+      - PORT=8501
+      # When running with `--profile ibkr`, point IBKR_HOST to internal service `ib-gateway`
+      - IBKR_HOST=${IBKR_HOST:-ib-gateway}
+      - IBKR_PORT=${IBKR_PORT:-4002}
+    volumes:
+      - wealth_cache:/app/wealth_management/data/cache
+    networks:
+      - quant-private
+
+  # Optional headless Interactive Brokers Gateway (Industry-standard IBC container)
+  # Start with: docker compose --profile ibkr up -d
+  # SECURITY: Never expose ports 4001/4002 to the public internet!
+  ib-gateway:
+    image: ghcr.io/gnzsnz/ib-gateway:stable
+    container_name: quant-ib-gateway
+    profiles: ["ibkr"]
+    restart: unless-stopped
+    environment:
+      - TWS_USERID=${TWS_USERID:-}
+      - TWS_PASSWORD=${TWS_PASSWORD:-}
+      - TRADING_MODE=${IBKR_TRADING_MODE:-paper} # paper | live
+      - TWS_ACCEPT_INCOMING=accept
+      - READ_ONLY_API=${IBKR_READ_ONLY:-no}
+      - TWOFA_TIMEOUT_ACTION=restart
+      - AUTO_RESTART_TIME=11:59 PM
+      - TIME_ZONE=America/New_York
+    expose:
+      - "4001"
+      - "4002"
+    networks:
+      - quant-private
+
+volumes:
+  wealth_cache:
+
+networks:
+  quant-private:
+    driver: bridge
