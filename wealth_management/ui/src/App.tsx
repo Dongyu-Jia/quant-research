@@ -88,10 +88,15 @@ export default function App() {
   const [openaiKey, setOpenaiKey] = useState<string>('')
   const [finnhubKey, setFinnhubKey] = useState<string>('')
 
-  // Optimizer State (Module 2)
+  // Optimizer & Constraint Guardrails State (Module 2)
   const [solverMode, setSolverMode] = useState<string>('unlevered')
   const [unleveredGamma, setUnleveredGamma] = useState<number>(2.0)
   const [maxWeight, setMaxWeight] = useState<number>(0.35)
+  const [maxSingleStockWeight, setMaxSingleStockWeight] = useState<number>(0.15)
+  const [maxSectorWeight, setMaxSectorWeight] = useState<number>(0.45)
+  const [minAssets, setMinAssets] = useState<number>(5)
+  const [minSectors, setMinSectors] = useState<number>(4)
+  const [minActiveWeight, setMinActiveWeight] = useState<number>(0.02)
   const [allowCash, setAllowCash] = useState<boolean>(true)
   const [allowShort, setAllowShort] = useState<boolean>(false)
   const [maxLeverage, setMaxLeverage] = useState<number>(2.0)
@@ -242,6 +247,11 @@ export default function App() {
         solver_mode: solverMode,
         unlevered_gamma: unleveredGamma,
         max_weight: maxWeight,
+        max_single_stock_weight: maxSingleStockWeight < 0.999 ? maxSingleStockWeight : null,
+        max_sector_weight: maxSectorWeight < 0.999 ? maxSectorWeight : null,
+        min_assets: minAssets,
+        min_sectors: minSectors,
+        min_active_weight: minActiveWeight,
         allow_cash: allowCash,
         allow_short: allowShort,
         max_leverage: maxLeverage,
@@ -269,6 +279,11 @@ export default function App() {
     solverMode,
     unleveredGamma,
     maxWeight,
+    maxSingleStockWeight,
+    maxSectorWeight,
+    minAssets,
+    minSectors,
+    minActiveWeight,
     allowCash,
     allowShort,
     maxLeverage,
@@ -292,6 +307,11 @@ export default function App() {
         solver_mode: solverMode,
         unlevered_gamma: unleveredGamma,
         max_weight: maxWeight,
+        max_single_stock_weight: maxSingleStockWeight < 0.999 ? maxSingleStockWeight : null,
+        max_sector_weight: maxSectorWeight < 0.999 ? maxSectorWeight : null,
+        min_assets: minAssets,
+        min_sectors: minSectors,
+        min_active_weight: minActiveWeight,
         allow_cash: allowCash,
         allow_short: allowShort,
         max_leverage: maxLeverage,
@@ -319,6 +339,11 @@ export default function App() {
     solverMode,
     unleveredGamma,
     maxWeight,
+    maxSingleStockWeight,
+    maxSectorWeight,
+    minAssets,
+    minSectors,
+    minActiveWeight,
     allowCash,
     allowShort,
     maxLeverage,
@@ -352,7 +377,19 @@ export default function App() {
     if (activeTab === 'solver' && optData) {
       loadOptimize()
     }
-  }, [solverMode, unleveredGamma, maxWeight, allowCash, allowShort, maxLeverage])
+  }, [
+    solverMode,
+    unleveredGamma,
+    maxWeight,
+    maxSingleStockWeight,
+    maxSectorWeight,
+    minAssets,
+    minSectors,
+    minActiveWeight,
+    allowCash,
+    allowShort,
+    maxLeverage,
+  ])
 
   return (
     <div className="min-h-screen flex bg-canvas text-ink">
@@ -509,6 +546,16 @@ export default function App() {
               setUnleveredGamma={setUnleveredGamma}
               maxWeight={maxWeight}
               setMaxWeight={setMaxWeight}
+              maxSingleStockWeight={maxSingleStockWeight}
+              setMaxSingleStockWeight={setMaxSingleStockWeight}
+              maxSectorWeight={maxSectorWeight}
+              setMaxSectorWeight={setMaxSectorWeight}
+              minAssets={minAssets}
+              setMinAssets={setMinAssets}
+              minSectors={minSectors}
+              setMinSectors={setMinSectors}
+              minActiveWeight={minActiveWeight}
+              setMinActiveWeight={setMinActiveWeight}
               allowCash={allowCash}
               setAllowCash={setAllowCash}
               allowShort={allowShort}
@@ -540,6 +587,7 @@ export default function App() {
               solverMode={solverMode}
               volModel={volModel}
               covModel={covModel}
+              constraintSummary={`个股≤${maxSingleStockWeight >= 0.999 ? '不限' : Math.round(maxSingleStockWeight * 100) + '%'} · 同行业≤${maxSectorWeight >= 0.999 ? '不限' : Math.round(maxSectorWeight * 100) + '%'} · ≥${minAssets}标的 · ≥${minSectors}行业`}
               btData={btData}
               loading={!!loadingMap.backtest}
               onRun={loadBacktest}

@@ -11,6 +11,16 @@ interface Props {
   setUnleveredGamma: (g: number) => void
   maxWeight: number
   setMaxWeight: (w: number) => void
+  maxSingleStockWeight: number
+  setMaxSingleStockWeight: (w: number) => void
+  maxSectorWeight: number
+  setMaxSectorWeight: (w: number) => void
+  minAssets: number
+  setMinAssets: (n: number) => void
+  minSectors: number
+  setMinSectors: (n: number) => void
+  minActiveWeight: number
+  setMinActiveWeight: (w: number) => void
   allowCash: boolean
   setAllowCash: (b: boolean) => void
   allowShort: boolean
@@ -38,6 +48,16 @@ export const OptimizerView: React.FC<Props> = ({
   setUnleveredGamma,
   maxWeight,
   setMaxWeight,
+  maxSingleStockWeight,
+  setMaxSingleStockWeight,
+  maxSectorWeight,
+  setMaxSectorWeight,
+  minAssets,
+  setMinAssets,
+  minSectors,
+  setMinSectors,
+  minActiveWeight,
+  setMinActiveWeight,
   allowCash,
   setAllowCash,
   allowShort,
@@ -252,17 +272,99 @@ export const OptimizerView: React.FC<Props> = ({
           )}
 
           <div className="flex items-center gap-2">
-            <span className="text-muted">单资产权重上限：</span>
+            <span className="text-muted">单标的通用上限：</span>
             <input
               type="range"
-              min={15}
+              min={10}
               max={100}
               step={5}
               value={Math.round(maxWeight * 100)}
               onChange={(e) => setMaxWeight(Number(e.target.value) / 100)}
-              className="w-28 accent-brand"
+              className="w-24 accent-brand"
             />
             <span className="num font-semibold">{Math.round(maxWeight * 100)}%</span>
+          </div>
+        </div>
+
+        {/* Institutional Portfolio Constraints Panel */}
+        <div className="rounded-md bg-canvas border border-slate-200/80 p-3 space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-ink">组合风控限制器（同步生效于求解器与回测）</span>
+            <span className="text-[11px] text-muted">设为 100% 或 0 表示不限制</span>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            <div>
+              <div className="flex justify-between mb-1">
+                <span className="text-muted">单个股上限 (非ETF)</span>
+                <span className="num font-semibold text-brand">
+                  {maxSingleStockWeight >= 0.999 ? '不限' : `${Math.round(maxSingleStockWeight * 100)}%`}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={5}
+                max={100}
+                step={5}
+                value={Math.round(maxSingleStockWeight * 100)}
+                onChange={(e) => setMaxSingleStockWeight(Number(e.target.value) / 100)}
+                className="w-full accent-brand"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between mb-1">
+                <span className="text-muted">同行业/类别总上限</span>
+                <span className="num font-semibold text-brand">
+                  {maxSectorWeight >= 0.999 ? '不限' : `${Math.round(maxSectorWeight * 100)}%`}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={15}
+                max={100}
+                step={5}
+                value={Math.round(maxSectorWeight * 100)}
+                onChange={(e) => setMaxSectorWeight(Number(e.target.value) / 100)}
+                className="w-full accent-brand"
+              />
+            </div>
+
+            <div>
+              <label className="block text-muted mb-1">最少持仓标的数 (0=不限)</label>
+              <input
+                type="number"
+                min={0}
+                max={20}
+                value={minAssets}
+                onChange={(e) => setMinAssets(Math.max(0, Math.min(20, Number(e.target.value))))}
+                className="w-full num rounded border border-slate-300 bg-surface px-2.5 py-1"
+              />
+            </div>
+
+            <div>
+              <label className="block text-muted mb-1">最少覆盖行业数 (0=不限)</label>
+              <input
+                type="number"
+                min={0}
+                max={10}
+                value={minSectors}
+                onChange={(e) => setMinSectors(Math.max(0, Math.min(10, Number(e.target.value))))}
+                className="w-full num rounded border border-slate-300 bg-surface px-2.5 py-1"
+              />
+            </div>
+
+            <div>
+              <label className="block text-muted mb-1">有效持仓最低仓位 (%)</label>
+              <input
+                type="number"
+                min={1}
+                max={15}
+                step={1}
+                value={Math.round(minActiveWeight * 100)}
+                onChange={(e) => setMinActiveWeight(Math.max(0.01, Math.min(0.15, Number(e.target.value) / 100)))}
+                className="w-full num rounded border border-slate-300 bg-surface px-2.5 py-1"
+              />
+            </div>
           </div>
         </div>
       </section>
@@ -332,6 +434,81 @@ export const OptimizerView: React.FC<Props> = ({
                 {fmtPct(Math.max(optData.summary.cash_weight, 0))} @ {fmtPct(optData.risk_free_rate)}），零强平爆仓风险。
               </span>
             </div>
+          )}
+
+          {/* Constraint Verification & Sector Exposure Strip */}
+          {optData.constraint_audit && (
+            <section className="bg-surface border border-slate-200 rounded-lg p-3.5 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-ink">限制器合规体检 & 行业暴露分布</span>
+                <div className="flex flex-wrap items-center gap-2 num text-[11px]">
+                  <span
+                    className={`px-2 py-0.5 rounded border ${
+                      optData.constraint_audit.checks.single_stock_ok
+                        ? 'bg-emerald-50 border-emerald-200 text-up'
+                        : 'bg-rose-50 border-rose-200 text-down'
+                    }`}
+                  >
+                    个股最高 {fmtPct(optData.constraint_audit.max_single_stock_actual, 1)}
+                    {maxSingleStockWeight < 0.999 ? ` (≤${Math.round(maxSingleStockWeight * 100)}%)` : ''}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded border ${
+                      optData.constraint_audit.checks.sector_cap_ok
+                        ? 'bg-emerald-50 border-emerald-200 text-up'
+                        : 'bg-rose-50 border-rose-200 text-down'
+                    }`}
+                  >
+                    行业最高 {optData.constraint_audit.max_sector_name}{' '}
+                    {fmtPct(optData.constraint_audit.max_sector_actual, 1)}
+                    {maxSectorWeight < 0.999 ? ` (≤${Math.round(maxSectorWeight * 100)}%)` : ''}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded border ${
+                      optData.constraint_audit.checks.min_assets_ok
+                        ? 'bg-emerald-50 border-emerald-200 text-up'
+                        : 'bg-amber-50 border-amber-200 text-kelly'
+                    }`}
+                  >
+                    持仓标的 {optData.constraint_audit.active_asset_count} 只
+                    {minAssets > 0 ? ` (≥${minAssets})` : ''}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded border ${
+                      optData.constraint_audit.checks.min_sectors_ok
+                        ? 'bg-emerald-50 border-emerald-200 text-up'
+                        : 'bg-amber-50 border-amber-200 text-kelly'
+                    }`}
+                  >
+                    覆盖行业 {optData.constraint_audit.active_sector_count} 个
+                    {minSectors > 0 ? ` (≥${minSectors})` : ''}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2">
+                {optData.constraint_audit.sector_exposures.map((s) => (
+                  <div key={s.sector} className="rounded bg-canvas border border-slate-200/80 px-2.5 py-1.5">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-medium text-ink truncate">{s.sector}</span>
+                      <span className="num font-semibold text-brand">{fmtPct(s.weight, 1)}</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-slate-200/70 rounded overflow-hidden mt-1">
+                      <div
+                        className="h-full bg-brand rounded"
+                        style={{ width: `${Math.min(100, s.weight * 100)}%` }}
+                      />
+                    </div>
+                    <div className="text-[10px] num text-muted truncate mt-1">
+                      {s.tickers.length ? s.tickers.join(', ') : '未持仓'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {optData.constraint_audit.notes && optData.constraint_audit.notes.length > 0 && (
+                <div className="text-[11px] text-kelly">{optData.constraint_audit.notes.join(' · ')}</div>
+              )}
+            </section>
           )}
 
           {/* Main Interactive Geometry Plot: Efficient Frontier + CML + Kelly Parabola */}

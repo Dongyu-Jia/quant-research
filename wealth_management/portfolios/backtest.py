@@ -15,11 +15,11 @@ from wealth_management.data.market_data import (
     get_daily_risk_free_returns,
 )
 from wealth_management.models.optimizer import (
+    PortfolioConstraints,
+    _enforce_cardinality_and_sector_constraints,
     solve_hrp_pypfopt,
-    solve_kelly_fractional,
     solve_max_sharpe_pypfopt,
     solve_risk_parity_erc,
-    solve_unlevered_kelly,
 )
 from wealth_management.models.risk import build_risk_model
 
@@ -112,31 +112,37 @@ def _solve_step_weights(
     allow_cash: bool,
     allow_short: bool,
     max_leverage: float,
+    constraints_cfg: PortfolioConstraints | None = None,
 ) -> np.ndarray:
     tickers = list(mu_series.index)
     mu = mu_series.loc[tickers].values.astype(float)
     cov = cov_df.loc[tickers, tickers].values.astype(float)
+    cfg = constraints_cfg or PortfolioConstraints(max_weight=max_weight)
 
     if solver_mode == "half_kelly":
-        return solve_kelly_fractional(
-            mu, cov, rf_annual, kelly_fraction=0.5,
-            allow_short=allow_short, max_leverage=max_leverage, max_weight=max(max_weight, 0.6)
+        w, _ = _enforce_cardinality_and_sector_constraints(
+            mu, cov, rf_annual, gamma=2.0, tickers=tickers, c=cfg,
+            unlevered=False, allow_short=allow_short, max_leverage=max_leverage,
         )
+        return w
     if solver_mode == "full_kelly":
-        return solve_kelly_fractional(
-            mu, cov, rf_annual, kelly_fraction=1.0,
-            allow_short=allow_short, max_leverage=max(max_leverage, 2.5), max_weight=max(max_weight, 0.8)
+        w, _ = _enforce_cardinality_and_sector_constraints(
+            mu, cov, rf_annual, gamma=1.0, tickers=tickers, c=cfg,
+            unlevered=False, allow_short=allow_short, max_leverage=max(max_leverage, 2.5),
         )
+        return w
     if solver_mode == "risk_parity":
         return solve_risk_parity_erc(cov, max_weight=max(max_weight, 0.5))
     if solver_mode == "hrp":
         return solve_hrp_pypfopt(hist_rets[tickers])
     if solver_mode == "max_sharpe":
         return solve_max_sharpe_pypfopt(mu_series, cov_df, rf_annual, max_weight=max_weight)
-    # Default: strictly unlevered
-    return solve_unlevered_kelly(
-        mu, cov, rf_annual, gamma=unlevered_gamma, max_weight=max_weight, allow_cash=allow_cash
+    # Default: strictly unlevered with full portfolio constraints
+    w, _ = _enforce_cardinality_and_sector_constraints(
+        mu, cov, rf_annual, gamma=unlevered_gamma, tickers=tickers, c=cfg,
+        unlevered=True, allow_cash=allow_cash,
     )
+    return w
 
 
 def _apply_tolerance_band(
@@ -246,12 +252,19 @@ def run_walk_forward_backtest(
     solver_mode: str = "unlevered",
     unlevered_gamma: float = 2.0,
     max_weight: float = 0.35,
+    max_single_stock_weight: float | None = None,
+    max_sector_weight: float | None = None,
+    min_assets: int = 0,
+    min_sectors: int = 0,
+    min_active_weight: float = 0.02,
+    is_stock_map: dict[str, bool] | None = None,
+    sector_map: dict[str, str] | None = None,
     allow_cash: bool = True,
     allow_short: bool = False,
     max_leverage: float = 2.0,
     cost_bps: float = 5.0,
     band_threshold: float = 0.04,       # Davis-Norman no-trade band (0 = always full rebalance)
-    enable_crash_guard: bool = True,    # Daily causal EWMA vol brake
+    enable_crash_guard: bool = False,   # Daily causal EWMA vol brake (recommended only for levered modes)
     crash_guard_vol_cap: float = 0.18,
     rf_daily_override: pd.Series | None = None,
 ) -> dict[str, Any]:
@@ -358,6 +371,16 @@ def run_walk_forward_backtest(
             pit_mu_mode=pit_mu_mode,
             sec_fcf_cache=sec_fcf_cache,
         )
+        step_constraints = PortfolioConstraints(
+            max_weight=max_weight,
+            max_single_stock_weight=max_single_stock_weight,
+            max_sector_weight=max_sector_weight,
+            min_assets=min_assets,
+            min_sectors=min_sectors,
+            min_active_weight=min_active_weight,
+            is_stock_map=is_stock_map,
+            sector_map=sector_map,
+        )
         sub_w = _solve_step_weights(
             mu_series=mu_pit,
             cov_df=cov_df,
@@ -369,6 +392,7 @@ def run_walk_forward_backtest(
             allow_cash=allow_cash,
             allow_short=allow_short,
             max_leverage=max_leverage,
+            constraints_cfg=step_constraints,
         )
         full_w = np.zeros(n_assets, dtype=float)
         sym_to_idx = {s: i for i, s in enumerate(valid_tickers)}

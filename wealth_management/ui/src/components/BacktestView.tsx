@@ -22,6 +22,7 @@ interface Props {
   solverMode: string
   volModel: string
   covModel: string
+  constraintSummary?: string
   btData: BacktestResponse | null
   loading: boolean
   onRun: () => void
@@ -52,6 +53,7 @@ export const BacktestView: React.FC<Props> = ({
   solverMode,
   volModel,
   covModel,
+  constraintSummary,
   btData,
   loading,
   onRun,
@@ -259,6 +261,7 @@ export const BacktestView: React.FC<Props> = ({
           </div>
           <span className="num text-[11px] text-emerald-800">
             同步当前引擎：{solverMode} · {volModel} · {covModel}
+            {constraintSummary ? ` · ${constraintSummary}` : ''}
           </span>
         </div>
         <p className="text-emerald-900/90 leading-relaxed">

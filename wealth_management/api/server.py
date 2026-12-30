@@ -275,6 +275,30 @@ def api_expected_returns(req: ExpectedReturnsRequest) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _resolve_asset_metadata_maps(tickers: list[str], snaps: dict[str, dict] | None = None) -> tuple[dict[str, bool], dict[str, str]]:
+    """Map each ticker to (is_stock, sector_group) using curated catalog first and yfinance snapshot fallback."""
+    cat_map = {c["ticker"]: c for c in CANDIDATE_CATALOG}
+    need_snaps = [t for t in tickers if t not in cat_map]
+    loaded_snaps = dict(snaps or {})
+    if need_snaps:
+        missing = [t for t in need_snaps if t not in loaded_snaps]
+        if missing:
+            loaded_snaps.update(fetch_snapshots_batch(missing))
+
+    is_stock_map: dict[str, bool] = {}
+    sector_map: dict[str, str] = {}
+    for sym in tickers:
+        cat = cat_map.get(sym)
+        snap = loaded_snaps.get(sym, {})
+        if cat:
+            is_stock_map[sym] = cat["asset_type"] == "STOCK"
+            sector_map[sym] = cat["asset_class"]
+        else:
+            is_stock_map[sym] = not bool(snap.get("is_etf", False))
+            sector_map[sym] = str(snap.get("sector") or ("ETF" if not is_stock_map[sym] else "Equity"))
+    return is_stock_map, sector_map
+
+
 @app.post("/api/optimize")
 def api_optimize(req: OptimizeRequest) -> dict:
     try:
@@ -290,6 +314,7 @@ def api_optimize(req: OptimizeRequest) -> dict:
         )
         tickers = risk["tickers"]
         rf = get_current_risk_free_rate()
+        snaps: dict[str, dict] | None = None
 
         if req.mu_override and all(t in req.mu_override for t in tickers):
             mu_series = pd.Series({t: float(req.mu_override[t]) for t in tickers}, index=tickers)
@@ -317,6 +342,8 @@ def api_optimize(req: OptimizeRequest) -> dict:
             mu_series = panel["mu_series"]
             er_rows = panel["rows"]
 
+        is_stock_map, sector_map = _resolve_asset_metadata_maps(tickers, snaps)
+
         opt = run_portfolio_optimization(
             mu_series=mu_series,
             cov_df=risk["cov_df"],
@@ -325,6 +352,13 @@ def api_optimize(req: OptimizeRequest) -> dict:
             solver_mode=req.solver_mode,
             unlevered_gamma=req.unlevered_gamma,
             max_weight=req.max_weight,
+            max_single_stock_weight=req.max_single_stock_weight,
+            max_sector_weight=req.max_sector_weight,
+            min_assets=req.min_assets,
+            min_sectors=req.min_sectors,
+            min_active_weight=req.min_active_weight,
+            is_stock_map=is_stock_map,
+            sector_map=sector_map,
             allow_cash=req.allow_cash,
             allow_short=req.allow_short,
             max_leverage=req.max_leverage,
@@ -339,6 +373,7 @@ def api_optimize(req: OptimizeRequest) -> dict:
 @app.post("/api/backtest")
 def api_backtest(req: BacktestRequest) -> dict:
     try:
+        is_stock_map, sector_map = _resolve_asset_metadata_maps([t.strip().upper() for t in req.tickers])
         return run_walk_forward_backtest(
             tickers=req.tickers,
             years=req.years,
@@ -351,6 +386,13 @@ def api_backtest(req: BacktestRequest) -> dict:
             solver_mode=req.solver_mode,
             unlevered_gamma=req.unlevered_gamma,
             max_weight=req.max_weight,
+            max_single_stock_weight=req.max_single_stock_weight,
+            max_sector_weight=req.max_sector_weight,
+            min_assets=req.min_assets,
+            min_sectors=req.min_sectors,
+            min_active_weight=req.min_active_weight,
+            is_stock_map=is_stock_map,
+            sector_map=sector_map,
             allow_cash=req.allow_cash,
             allow_short=req.allow_short,
             max_leverage=req.max_leverage,

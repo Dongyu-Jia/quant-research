@@ -131,6 +131,57 @@ def test_solvers_respect_unlevered_and_kelly_math():
     assert len(opt["geometry"]["frontier"]) >= 5
 
 
+def test_portfolio_constraints_stock_sector_and_cardinality():
+    """Verify single-stock cap, sector cap, min assets, and min distinct sectors constraints."""
+    rng = np.random.default_rng(123)
+    dates = pd.bdate_range("2022-01-03", periods=400)
+    cols = ["QQQ", "XLG", "GLD", "TLT", "EPD", "MO", "MAIN", "ARCC"]
+    # Skew expected returns heavily toward EPD and QQQ to stress-test all caps & floors
+    rets = pd.DataFrame(rng.normal(0.0003, 0.012, size=(400, len(cols))), index=dates, columns=cols)
+    cov = rets.cov() * 252.0
+    mu = pd.Series(
+        {"QQQ": 0.24, "XLG": 0.22, "GLD": 0.07, "TLT": 0.05, "EPD": 0.30, "MO": 0.06, "MAIN": 0.08, "ARCC": 0.09}
+    )
+    is_stock = {"QQQ": False, "XLG": False, "GLD": False, "TLT": False, "EPD": True, "MO": True, "MAIN": True, "ARCC": True}
+    sectors = {
+        "QQQ": "US Equity",
+        "XLG": "US Equity",
+        "GLD": "Gold",
+        "TLT": "Fixed Income",
+        "EPD": "MLP",
+        "MO": "MLP",
+        "MAIN": "BDC",
+        "ARCC": "BDC",
+    }
+
+    opt = run_portfolio_optimization(
+        mu_series=mu,
+        cov_df=cov,
+        rf=0.04,
+        returns_df=rets,
+        solver_mode="unlevered",
+        unlevered_gamma=2.0,
+        max_weight=0.35,
+        max_single_stock_weight=0.12,
+        max_sector_weight=0.35,
+        min_assets=5,
+        min_sectors=4,
+        min_active_weight=0.03,
+        is_stock_map=is_stock,
+        sector_map=sectors,
+    )
+
+    audit = opt["constraint_audit"]
+    assert audit["checks"]["single_stock_ok"] is True
+    assert audit["checks"]["sector_cap_ok"] is True
+    assert audit["checks"]["min_assets_ok"] is True
+    assert audit["checks"]["min_sectors_ok"] is True
+    assert audit["max_single_stock_actual"] <= 0.121
+    assert audit["max_sector_actual"] <= 0.351
+    assert audit["active_asset_count"] >= 5
+    assert audit["active_sector_count"] >= 4
+
+
 def test_backtest_strict_anti_lookahead_invariance():
     """
     CRITICAL ANTI-LOOKAHEAD PROOF:

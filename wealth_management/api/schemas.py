@@ -69,7 +69,12 @@ class ExpectedReturnsRequest(BaseModel):
 class OptimizeRequest(ExpectedReturnsRequest):
     solver_mode: str = "unlevered"  # unlevered | half_kelly | full_kelly | max_sharpe | risk_parity | hrp
     unlevered_gamma: float = Field(default=2.0, ge=0.5, le=6.0)
-    max_weight: float = Field(default=0.35, ge=0.10, le=1.0)
+    max_weight: float = Field(default=0.35, ge=0.05, le=1.0)
+    max_single_stock_weight: float | None = Field(default=None, ge=0.02, le=1.0)
+    max_sector_weight: float | None = Field(default=None, ge=0.05, le=1.0)
+    min_assets: int = Field(default=0, ge=0, le=20)
+    min_sectors: int = Field(default=0, ge=0, le=12)
+    min_active_weight: float = Field(default=0.02, ge=0.005, le=0.20)
     allow_cash: bool = True
     allow_short: bool = False
     max_leverage: float = Field(default=2.0, ge=1.0, le=5.0)
@@ -91,13 +96,18 @@ class BacktestRequest(BaseModel):
     solver_mode: str = "unlevered"
     unlevered_gamma: float = 2.0
     max_weight: float = 0.35
+    max_single_stock_weight: float | None = Field(default=None, ge=0.02, le=1.0)
+    max_sector_weight: float | None = Field(default=None, ge=0.05, le=1.0)
+    min_assets: int = Field(default=0, ge=0, le=20)
+    min_sectors: int = Field(default=0, ge=0, le=12)
+    min_active_weight: float = Field(default=0.02, ge=0.005, le=0.20)
     allow_cash: bool = True
     allow_short: bool = False
     max_leverage: float = 2.0
     cost_bps: float = Field(default=5.0, ge=0.0, le=100.0)
     band_threshold: float = Field(default=0.04, ge=0.0, le=0.25)
-    enable_crash_guard: bool = True
-    crash_guard_vol_cap: float = Field(default=0.18, ge=0.06, le=0.60)
+    enable_crash_guard: bool = False
+    crash_guard_vol_cap: float = Field(default=0.20, ge=0.06, le=0.60)
 
 
 class BrokerConfig(BaseModel):

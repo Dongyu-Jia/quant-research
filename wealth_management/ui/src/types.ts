@@ -164,10 +164,35 @@ export interface PortfolioSummary {
 
 export interface AllocationRow {
   ticker: string
+  is_stock?: boolean
+  sector?: string
   weight: number
   mu: number
   vol: number
   risk_contribution: number
+}
+
+export interface SectorExposureRow {
+  sector: string
+  weight: number
+  asset_count: number
+  tickers: string[]
+}
+
+export interface ConstraintAudit {
+  active_asset_count: number
+  active_sector_count: number
+  max_single_stock_actual: number
+  max_sector_actual: number
+  max_sector_name: string
+  checks: {
+    single_stock_ok: boolean
+    sector_cap_ok: boolean
+    min_assets_ok: boolean
+    min_sectors_ok: boolean
+  }
+  sector_exposures: SectorExposureRow[]
+  notes?: string[]
 }
 
 export interface SolverComparisonRow extends PortfolioSummary {
@@ -183,6 +208,7 @@ export interface OptimizeResponse {
   risk_free_rate: number
   params: Record<string, any>
   summary: PortfolioSummary
+  constraint_audit?: ConstraintAudit
   allocations: AllocationRow[]
   comparison: SolverComparisonRow[]
   geometry: {
