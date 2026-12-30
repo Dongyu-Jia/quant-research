@@ -297,9 +297,11 @@ def run_walk_forward_backtest(
 
     # State variables (strictly causal)
     held_w = np.zeros(n_assets, dtype=float)
+    base_target_w = np.zeros(n_assets, dtype=float)
     cash_w = 1.0
     ewma_var = (0.12 ** 2) / TRADING_DAYS_PER_YEAR
     lam_guard = 0.94
+    current_guard_scale = 1.0
     last_guard_idx = -999
 
     port_rets = np.zeros(oos_len, dtype=float)
@@ -351,6 +353,7 @@ def run_walk_forward_backtest(
 
     # Initial allocation decided strictly at close of day `first_signal_idx`, active on `start_idx`
     target_w = _compute_target_at(first_signal_idx)
+    base_target_w = target_w.copy()
     init_turnover = float(np.sum(np.abs(target_w - held_w)))
     pending_cost = init_turnover * (cost_bps / 10000.0)
     held_w = target_w.copy()
@@ -373,8 +376,9 @@ def run_walk_forward_backtest(
         weights_hist[k] = held_w
         cash_hist[k] = cash_w
 
-        # 2. Update causal portfolio EWMA variance using day `t` realized return
-        ewma_var = lam_guard * ewma_var + (1.0 - lam_guard) * (gross_ret ** 2)
+        # 2. Update causal EWMA volatility on the UNBRAKED base portfolio return so we know when market calm returns
+        base_gross_ret = float(base_target_w @ r_vec + (1.0 - np.sum(base_target_w)) * rf_t)
+        ewma_var = lam_guard * ewma_var + (1.0 - lam_guard) * (base_gross_ret ** 2)
         live_vol = float(np.sqrt(max(ewma_var, 1e-12) * TRADING_DAYS_PER_YEAR))
 
         # 3. Drift weights to end-of-day `t` actual exposures
@@ -387,16 +391,20 @@ def run_walk_forward_backtest(
         is_rebal_day = dates[t] in rebal_set
 
         if is_rebal_day:
-            new_target = _compute_target_at(t)
-            next_w = _apply_tolerance_band(drifted_w, new_target, band=band_threshold, trade_to_edge=True)
+            base_target_w = _compute_target_at(t)
+            desired_w = base_target_w * current_guard_scale
+            next_w = _apply_tolerance_band(drifted_w, desired_w, band=band_threshold, trade_to_edge=True)
             rebalance_count += 1
 
-        # Optional daily EWMA volatility crash-guard brake (strictly causal with hysteresis to prevent daily churn)
-        if enable_crash_guard and live_vol > crash_guard_vol_cap and np.sum(np.abs(next_w)) > 1e-4:
-            scale = float(np.clip(crash_guard_vol_cap / live_vol, 0.30, 1.0))
-            if scale < 0.92 and (is_rebal_day or (k - last_guard_idx) >= 5):
-                next_w = next_w * scale
+        # Optional daily causal EWMA volatility crash-guard: brakes on spike AND automatically recovers when vol calms
+        if enable_crash_guard and np.sum(np.abs(base_target_w)) > 1e-4:
+            desired_scale = float(np.clip(crash_guard_vol_cap / max(live_vol, 1e-6), 0.35, 1.0))
+            if desired_scale < 0.99:
                 crash_guard_days += 1
+            # Hysteresis band (10% scale shift + 5-day cooldown) prevents noisy churn while ensuring fast re-entry
+            if abs(desired_scale - current_guard_scale) >= 0.10 and (is_rebal_day or (k - last_guard_idx) >= 5):
+                current_guard_scale = desired_scale
+                next_w = base_target_w * current_guard_scale
                 last_guard_idx = k
 
         step_turnover = float(np.sum(np.abs(next_w - drifted_w)))
