@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react'
-import { Play, ShieldCheck } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Calendar, Play, ShieldCheck } from 'lucide-react'
 import { fmtNum, fmtPct } from '../api'
 import type { BacktestResponse, PerformanceMetrics } from '../types'
 import { PlotlyChart } from './PlotlyChart'
@@ -56,6 +56,72 @@ export const BacktestView: React.FC<Props> = ({
   loading,
   onRun,
 }) => {
+  const [snapshotIdx, setSnapshotIdx] = useState<number>(0)
+
+  // Reset snapshot index to latest date whenever new backtest data arrives
+  useEffect(() => {
+    if (btData && btData.weight_history.dates.length > 0) {
+      setSnapshotIdx(btData.weight_history.dates.length - 1)
+    }
+  }, [btData])
+
+  const maxDdIdx = useMemo(() => {
+    if (!btData || btData.curves.dd_strategy.length === 0) return 0
+    let minVal = Infinity
+    let idx = 0
+    btData.curves.dd_strategy.forEach((v, i) => {
+      if (v < minVal) {
+        minVal = v
+        idx = i
+      }
+    })
+    return idx
+  }, [btData])
+
+  const maxCashIdx = useMemo(() => {
+    if (!btData || btData.weight_history.cash.length === 0) return 0
+    let maxVal = -Infinity
+    let idx = 0
+    btData.weight_history.cash.forEach((v, i) => {
+      if (v > maxVal) {
+        maxVal = v
+        idx = i
+      }
+    })
+    return idx
+  }, [btData])
+
+  const safeIdx = btData
+    ? Math.min(Math.max(0, snapshotIdx), Math.max(0, btData.weight_history.dates.length - 1))
+    : 0
+
+  const snapshotDate = btData?.weight_history.dates[safeIdx] ?? ''
+  const snapshotRows = useMemo(() => {
+    if (!btData || btData.weight_history.dates.length === 0) return []
+    const wh = btData.weight_history
+    const prevIdx = Math.max(0, safeIdx - 1)
+    const rows = wh.tickers.map((sym) => {
+      const w = wh.weights[sym]?.[safeIdx] ?? 0
+      const prevW = wh.weights[sym]?.[prevIdx] ?? w
+      return {
+        ticker: sym,
+        weight: w,
+        delta: w - prevW,
+        isCash: false,
+      }
+    })
+    rows.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight))
+    const cashW = wh.cash[safeIdx] ?? 0
+    const prevCashW = wh.cash[prevIdx] ?? cashW
+    rows.push({
+      ticker: 'CASH (无风险短债)',
+      weight: cashW,
+      delta: cashW - prevCashW,
+      isCash: true,
+    })
+    return rows
+  }, [btData, safeIdx])
+
   const equityData = useMemo(() => {
     if (!btData) return []
     const c = btData.curves
@@ -415,64 +481,225 @@ export const BacktestView: React.FC<Props> = ({
             </section>
           </div>
 
-          {/* Historical Weight Evolution + Annual Breakdown */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <section className="lg:col-span-2 bg-surface border border-slate-200 rounded-lg p-4">
-              <h3 className="text-sm font-semibold text-ink">历史动态持仓演变（含无风险现金急刹避险）</h3>
-              <PlotlyChart
-                data={weightAreaData}
-                height={330}
-                layout={{
-                  yaxis: { title: '权重 (%)', range: [0, 105], gridcolor: '#F1F5F9', automargin: true },
-                  xaxis: { gridcolor: '#F1F5F9', automargin: true },
-                  legend: { orientation: 'v', x: 1.02, y: 1, xanchor: 'left', font: { size: 10, family: 'JetBrains Mono, monospace' } },
-                  margin: { t: 12, r: 118, b: 44, l: 48 },
-                }}
-              />
-            </section>
+          {/* Historical Weight Evolution + Interactive Point-in-Time Snapshot Table */}
+          <section className="bg-surface border border-slate-200 rounded-lg p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-ink">
+                  历史动态持仓演变 & 任意时点持仓快照（Snapshot）
+                </h3>
+                <p className="text-xs text-muted mt-0.5">
+                  可直接点击下方堆叠图任意位置、拖动时间轴滑块、或用下拉框选择日期，右侧表格即时展示该日精确仓位分布。
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSnapshotIdx(0)}
+                  className="px-2 py-1 rounded border border-slate-200 bg-canvas hover:border-brand hover:text-brand"
+                >
+                  初始建仓日
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSnapshotIdx(maxDdIdx)}
+                  className="px-2 py-1 rounded border border-slate-200 bg-canvas hover:border-down hover:text-down"
+                >
+                  最大回撤谷底 ({btData.weight_history.dates[maxDdIdx]})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSnapshotIdx(maxCashIdx)}
+                  className="px-2 py-1 rounded border border-slate-200 bg-canvas hover:border-kelly hover:text-kelly"
+                >
+                  最高现金避险日 ({btData.weight_history.dates[maxCashIdx]})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSnapshotIdx(btData.weight_history.dates.length - 1)}
+                  className="px-2 py-1 rounded border border-slate-200 bg-canvas hover:border-brand hover:text-brand"
+                >
+                  最新日期
+                </button>
+              </div>
+            </div>
 
-            <section className="bg-surface border border-slate-200 rounded-lg overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-200">
-                <h3 className="text-sm font-semibold text-ink">逐年收益率对比</h3>
+            {/* Interactive Date Timeline Controls */}
+            <div className="flex flex-wrap items-center gap-3 px-3 py-2 rounded-md bg-canvas border border-slate-200/80 text-xs">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Calendar className="w-3.5 h-3.5 text-brand" />
+                <span className="text-muted">快照时间点：</span>
+                <select
+                  value={safeIdx}
+                  onChange={(e) => setSnapshotIdx(Number(e.target.value))}
+                  className="num font-semibold rounded border border-slate-300 bg-surface px-2 py-1 text-ink"
+                >
+                  {btData.weight_history.dates.map((d, i) => (
+                    <option key={d} value={i}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div className="overflow-y-auto max-h-[300px]">
-                <table className="w-full text-xs">
-                  <thead className="bg-subtle text-muted sticky top-0 border-b border-slate-200">
-                    <tr>
-                      <th className="text-left font-medium px-3 py-2">年份</th>
-                      <th className="text-right font-medium px-2 py-2">策略</th>
-                      <th className="text-right font-medium px-2 py-2">60/40</th>
-                      <th className="text-right font-medium px-2 py-2">SPY</th>
-                      <th className="text-right font-medium px-3 py-2">QQQ</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {btData.annual_returns.map((row) => (
-                      <tr key={row.year} className="hover:bg-slate-50">
-                        <td className="px-3 py-2 font-medium num text-ink">{row.year}</td>
-                        <td
-                          className={`px-2 py-2 text-right num font-semibold ${
-                            row.strategy >= 0 ? 'text-up' : 'text-down'
-                          }`}
-                        >
-                          {fmtPct(row.strategy, 1, true)}
-                        </td>
-                        <td className="px-2 py-2 text-right num text-muted">
-                          {fmtPct(row.bench_6040, 1, true)}
-                        </td>
-                        <td className="px-2 py-2 text-right num text-muted">
-                          {fmtPct(row.spy, 1, true)}
-                        </td>
-                        <td className="px-3 py-2 text-right num text-purple-700">
-                          {fmtPct(row.qqq, 1, true)}
-                        </td>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0, btData.weight_history.dates.length - 1)}
+                value={safeIdx}
+                onChange={(e) => setSnapshotIdx(Number(e.target.value))}
+                className="flex-1 min-w-[160px] accent-brand"
+              />
+              <div className="flex items-center gap-3 num text-[11px] shrink-0">
+                <span>
+                  当日净值 <strong className="text-ink">{btData.curves.strategy[safeIdx]?.toFixed(2)}</strong>
+                </span>
+                <span>
+                  当日回撤{' '}
+                  <strong className="text-down">{fmtPct(btData.curves.dd_strategy[safeIdx])}</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+              <div className="lg:col-span-2">
+                <PlotlyChart
+                  data={weightAreaData}
+                  height={340}
+                  onPointClick={({ pointIndex }) => {
+                    if (typeof pointIndex === 'number' && pointIndex >= 0 && pointIndex < btData.weight_history.dates.length) {
+                      setSnapshotIdx(pointIndex)
+                    }
+                  }}
+                  layout={{
+                    yaxis: { title: '权重 (%)', range: [0, 105], gridcolor: '#F1F5F9', automargin: true },
+                    xaxis: { gridcolor: '#F1F5F9', automargin: true },
+                    legend: {
+                      orientation: 'v',
+                      x: 1.02,
+                      y: 1,
+                      xanchor: 'left',
+                      font: { size: 10, family: 'JetBrains Mono, monospace' },
+                    },
+                    margin: { t: 12, r: 118, b: 44, l: 48 },
+                    shapes: snapshotDate
+                      ? [
+                          {
+                            type: 'line',
+                            x0: snapshotDate,
+                            x1: snapshotDate,
+                            y0: 0,
+                            y1: 105,
+                            line: { color: '#0F172A', width: 1.6, dash: 'dash' },
+                          },
+                        ]
+                      : [],
+                  }}
+                />
+              </div>
+
+              {/* Selected Date Holdings Snapshot Table */}
+              <div className="border border-slate-200 rounded-md overflow-hidden">
+                <div className="px-3 py-2 bg-subtle border-b border-slate-200 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-ink num">{snapshotDate} 持仓快照</span>
+                  <span className="num text-[11px] text-muted">
+                    风险仓位 {fmtPct(1 - (btData.weight_history.cash[safeIdx] ?? 0), 1)}
+                  </span>
+                </div>
+                <div className="max-h-[300px] overflow-y-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-canvas text-muted sticky top-0 border-b border-slate-200">
+                      <tr>
+                        <th className="text-left font-medium px-3 py-1.5">标的</th>
+                        <th className="text-right font-medium px-2 py-1.5">权重</th>
+                        <th className="text-left font-medium px-2 py-1.5 w-20">占比条</th>
+                        <th className="text-right font-medium px-3 py-1.5">较上期 Δ</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {snapshotRows.map((row) => (
+                        <tr key={row.ticker} className={row.isCash ? 'bg-subtle/60 font-medium' : 'hover:bg-slate-50'}>
+                          <td className="px-3 py-1.5 font-semibold num text-ink">{row.ticker}</td>
+                          <td
+                            className={`px-2 py-1.5 text-right num font-semibold ${
+                              row.isCash ? 'text-slate-700' : row.weight > 0.001 ? 'text-brand' : 'text-slate-300'
+                            }`}
+                          >
+                            {fmtPct(row.weight)}
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <div className="w-full h-1.5 bg-slate-100 rounded overflow-hidden">
+                              <div
+                                className={`h-full rounded ${row.isCash ? 'bg-slate-400' : 'bg-brand'}`}
+                                style={{ width: `${Math.min(100, Math.max(0, row.weight * 100))}%` }}
+                              />
+                            </div>
+                          </td>
+                          <td
+                            className={`px-3 py-1.5 text-right num text-[11px] ${
+                              Math.abs(row.delta) < 0.0005
+                                ? 'text-slate-300'
+                                : row.delta > 0
+                                ? 'text-up'
+                                : 'text-down'
+                            }`}
+                          >
+                            {Math.abs(row.delta) < 0.0005 ? '0.0%' : fmtPct(row.delta, 1, true)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </section>
-          </div>
+            </div>
+          </section>
+
+          {/* Annual Returns Breakdown */}
+          <section className="bg-surface border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200">
+              <h3 className="text-sm font-semibold text-ink">逐年收益率对比（策略 vs 60/40 vs SPY vs QQQ）</h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-subtle text-muted border-b border-slate-200">
+                  <tr>
+                    <th className="text-left font-medium px-3 py-2">年份</th>
+                    <th className="text-right font-medium px-3 py-2">当前策略</th>
+                    <th className="text-right font-medium px-3 py-2">经典 60/40</th>
+                    <th className="text-right font-medium px-3 py-2">标的池等权 (1/N)</th>
+                    <th className="text-right font-medium px-3 py-2">标普 500 (SPY)</th>
+                    <th className="text-right font-medium px-3 py-2 text-purple-700">纳斯达克 100 (QQQ)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {btData.annual_returns.map((row) => (
+                    <tr key={row.year} className="hover:bg-slate-50">
+                      <td className="px-3 py-2 font-medium num text-ink">{row.year}</td>
+                      <td
+                        className={`px-3 py-2 text-right num font-semibold ${
+                          row.strategy >= 0 ? 'text-up' : 'text-down'
+                        }`}
+                      >
+                        {fmtPct(row.strategy, 2, true)}
+                      </td>
+                      <td className="px-3 py-2 text-right num text-muted">
+                        {fmtPct(row.bench_6040, 2, true)}
+                      </td>
+                      <td className="px-3 py-2 text-right num text-muted">
+                        {fmtPct(row.equal_weight, 2, true)}
+                      </td>
+                      <td className="px-3 py-2 text-right num text-muted">
+                        {fmtPct(row.spy, 2, true)}
+                      </td>
+                      <td className="px-3 py-2 text-right num font-medium text-purple-700">
+                        {fmtPct(row.qqq, 2, true)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </>
       )}
     </div>

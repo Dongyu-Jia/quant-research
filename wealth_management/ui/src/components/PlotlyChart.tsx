@@ -8,6 +8,7 @@ interface PlotlyChartProps {
   config?: Record<string, any>
   className?: string
   height?: number
+  onPointClick?: (point: { x: any; y: any; pointIndex: number }) => void
 }
 
 export const PlotlyChart: React.FC<PlotlyChartProps> = ({
@@ -16,11 +17,14 @@ export const PlotlyChart: React.FC<PlotlyChartProps> = ({
   config = {},
   className = '',
   height = 340,
+  onPointClick,
 }) => {
   const ref = useRef<HTMLDivElement>(null)
+  const clickCbRef = useRef(onPointClick)
+  clickCbRef.current = onPointClick
 
   useEffect(() => {
-    const el = ref.current
+    const el = ref.current as any
     if (!el) return
     const mergedLayout = {
       font: {
@@ -45,6 +49,18 @@ export const PlotlyChart: React.FC<PlotlyChartProps> = ({
       ...config,
     }
     Plotly.react(el, data, mergedLayout, mergedConfig)
+
+    if (typeof el.removeAllListeners === 'function') {
+      el.removeAllListeners('plotly_click')
+    }
+    if (clickCbRef.current && typeof el.on === 'function') {
+      el.on('plotly_click', (ev: any) => {
+        const pt = ev?.points?.[0]
+        if (pt && clickCbRef.current) {
+          clickCbRef.current({ x: pt.x, y: pt.y, pointIndex: pt.pointIndex })
+        }
+      })
+    }
 
     const onResize = () => {
       if (ref.current) Plotly.Plots.resize(ref.current)
