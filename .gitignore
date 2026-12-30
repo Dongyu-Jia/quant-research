@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Secrets & local config
+.env
+.env.*
+*.key
+*.pem
+
+# Data & artifacts
+data/raw/
+*.parquet
+*.h5
+*.csv
+
+# OS
+.DS_Store
