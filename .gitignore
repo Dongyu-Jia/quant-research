@@ -15,20 +15,29 @@ env/
 .env
 .env.*
 !.env.example
+!microstructure/.env.example
 *.key
 *.pem
 
 # Data & artifacts
 data/raw/
 wealth_management/data/cache/
+wealth_management/execution/audit_log.jsonl
+wealth_management/execution/paper_sim_state.json
+microstructure/.venv/
+microstructure/data/raw/
+microstructure/data/processed/
+microstructure/data/cost_ledger.jsonl
 *.parquet
 *.h5
 *.csv
 *.db
+*.log
 
 # Frontend
 node_modules/
 wealth_management/ui/dist/
+*.tsbuildinfo
 
 # OS
 .DS_Store

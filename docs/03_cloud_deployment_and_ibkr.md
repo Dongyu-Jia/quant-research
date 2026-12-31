@@ -9,7 +9,7 @@
 ### 方案 A：云主机 Docker Compose + 私有内网 IB Gateway（最适合 IBKR 一键实盘）
 适合部署在 **Google Compute Engine (e2-medium)** / **AWS EC2** / **DigitalOcean**（月成本约 \$15–\$25），一台私有云主机通过 Docker 内网直接跑 **工作台 + 无头 IB Gateway**：
 
-1. 在云服务器安装 Docker & Docker Compose，克隆本私有仓库。
+1. 在云服务器安装 Docker & Docker Compose，克隆本仓库。
 2. 复制 `.env.example` 为 `.env`，务必设置：
    - `WM_ACCESS_PASSWORD=<强密码>`（自动开启 HTTP Basic Auth 保护）
    - `GEMINI_API_KEY=<你的 Key>`
@@ -27,7 +27,7 @@
 适合快速托管投研台，或配合 **Alpaca REST API** 实现零网关云端一键调仓：
 
 1. 在本地 `.env` 中设置强密码 `WM_ACCESS_PASSWORD`（及 `GEMINI_API_KEY`、可选 `ALPACA_API_KEY`/`ALPACA_API_SECRET`）。
-2. 一键部署到 GCP 项目（默认 `cs224n-483918`）：
+2. 一键部署到你的 GCP 项目（先设置 `GOOGLE_CLOUD_PROJECT=<YOUR_GCP_PROJECT_ID>`）：
    ```bash
    chmod +x scripts/deploy_gcp_cloudrun.sh
    ./scripts/deploy_gcp_cloudrun.sh

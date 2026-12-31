@@ -76,11 +76,11 @@ CANDIDATE_CATALOG: list[dict[str, str]] = [
 
 PRESET_UNIVERSES: dict[str, dict[str, Any]] = {
     "governor_core": {
-        "name": "总督默认核心池 (14 标的)",
-        "description": "成长 (QQQ/QLD/XLG) + 黄金 (GLD) + 高息红利/MLP/BDC/期权收租 (SCHD/EPD/MO/MPLX/MAIN/ARCC/HTGC/QQQI) + 现金美债 (SGOV/TLT)",
+        "name": "核心成长 + 黄金 + 高息现金流池 (14 标的)",
+        "description": "成长 (QQQ/QLD/XLG) + 黄金 (GLD) + 高息红利/MLP/BDC/期权收租 (SCHD/EPD/MO/MPLX/MAIN/ARCC/CSWC/QQQI) + 现金美债 (SGOV/TLT)",
         "tickers": [
             "QQQ", "QLD", "GLD", "XLG",
-            "SCHD", "EPD", "MO", "MPLX", "MAIN", "ARCC", "HTGC", "QQQI",
+            "SCHD", "EPD", "MO", "MPLX", "MAIN", "ARCC", "CSWC", "QQQI",
             "SGOV", "TLT",
         ],
     },

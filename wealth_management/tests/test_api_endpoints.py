@@ -103,3 +103,34 @@ def test_paper_sim_sell_first_plan_and_execution(monkeypatch, tmp_path):
     assert r_exec.status_code == 200
     assert r_exec.json()["submitted_count"] == 3
     assert len(r_exec.json()["account_after"]["positions"]) == 3
+
+
+def test_strategy_manager_crud_endpoints(monkeypatch, tmp_path):
+    from wealth_management.portfolios import strategies as strat_mod
+
+    monkeypatch.setattr(strat_mod, "STRATEGIES_PATH", tmp_path / "strategies.json")
+
+    r_list = client.get("/api/strategies")
+    assert r_list.status_code == 200
+    store = r_list.json()
+    assert store["active_id"] == "strat_unified_core"
+    assert len(store["strategies"]) == 3
+    assert any(s["id"] == "strat_unified_41_42" for s in store["strategies"])
+    base_cfg = store["strategies"][0]["config"]
+
+    r_save = client.post(
+        "/api/strategies",
+        json={"name": "激进成长测试", "description": "满仓全凯利", "config": {**base_cfg, "unlevered_gamma": 1.0}},
+    )
+    assert r_save.status_code == 200
+    new_id = r_save.json()["strategy"]["id"]
+    assert len(r_save.json()["store"]["strategies"]) == 4
+
+    r_act = client.post("/api/strategies/activate", json={"id": "strat_unified_core"})
+    assert r_act.status_code == 200
+    assert r_act.json()["active_id"] == "strat_unified_core"
+
+    r_del = client.delete(f"/api/strategies/{new_id}")
+    assert r_del.status_code == 200
+    assert len(r_del.json()["strategies"]) == 3
+

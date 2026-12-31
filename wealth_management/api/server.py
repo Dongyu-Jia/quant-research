@@ -12,14 +12,18 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from wealth_management.api.schemas import (
+    ActivateStrategyRequest,
     BacktestRequest,
     BrokerConfig,
     ExecuteOrdersRequest,
     ExpectedReturnsRequest,
+    MuAccuracyAuditRequest,
     OptimizeRequest,
+    PlaygroundAnalyzeRequest,
     RebalancePlanRequest,
     ResetSimRequest,
     RiskModelRequest,
+    SaveStrategyRequest,
     UniverseFilterRequest,
     UniverseOverviewRequest,
     ValidateTickerRequest,
@@ -46,6 +50,7 @@ from wealth_management.data.fundamentals import fetch_snapshots_batch, fetch_tic
 from wealth_management.data.market_data import (
     compute_returns,
     fetch_ohlcv_bundle,
+    fetch_price_matrix,
     get_current_risk_free_rate,
 )
 from wealth_management.data.universe import (
@@ -60,9 +65,18 @@ from wealth_management.models.expected_returns import (
     compute_expected_returns_panel,
     detect_llm_provider,
 )
+from wealth_management.models.playground import run_playground_analysis
+from wealth_management.models.mu_accuracy import run_mu_accuracy_audit
 from wealth_management.models.optimizer import run_portfolio_optimization
 from wealth_management.models.risk import build_risk_model
+from wealth_management.models.valuation_pit import get_ticker_valuation_history
 from wealth_management.portfolios.backtest import run_walk_forward_backtest
+from wealth_management.portfolios.strategies import (
+    delete_strategy,
+    load_strategies,
+    set_active_strategy,
+    upsert_strategy,
+)
 
 app = FastAPI(
     title="Quant Research · Track 1 Wealth Management API",
@@ -244,6 +258,11 @@ def api_expected_returns(req: ExpectedReturnsRequest) -> dict:
         tickers = risk["tickers"]
         rf = get_current_risk_free_rate()
         snaps = fetch_snapshots_batch(tickers)
+        prices_5y = (
+            bundle["close"][tickers]
+            if req.lookback_years >= 5
+            else fetch_price_matrix(tickers, years=5)
+        )
 
         panel = compute_expected_returns_panel(
             tickers=tickers,
@@ -255,7 +274,11 @@ def api_expected_returns(req: ExpectedReturnsRequest) -> dict:
             prior_mode=req.prior_mode,
             risk_aversion=req.risk_aversion,
             deduct_sbc=req.deduct_sbc,
+            valuation_metric=req.valuation_metric,
             fcf_probs=(req.prob_bull, req.prob_base, req.prob_bear),
+            use_live_42_snapshot=req.use_live_42_snapshot,
+            as_of_date=pd.Timestamp(rets.index[-1]),
+            prices_df=prices_5y,
             subjective_targets=req.subjective_targets,
             run_llm=req.run_llm,
             force_refresh_llm=req.force_refresh_llm,
@@ -271,6 +294,60 @@ def api_expected_returns(req: ExpectedReturnsRequest) -> dict:
             "llm_status": panel["llm_status"],
             "rows": panel["rows"],
         }
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/expected-returns/audit")
+def api_expected_returns_audit(req: MuAccuracyAuditRequest) -> dict:
+    try:
+        clean_syms = [t.strip().upper() for t in req.tickers]
+        is_stock_map, _ = _resolve_asset_metadata_maps(clean_syms)
+        market_cap_map: dict[str, float] | None = None
+        if req.prior_mode == "market_cap":
+            snaps = fetch_snapshots_batch(clean_syms)
+            market_cap_map = {
+                s: float(snaps.get(s, {}).get("market_cap") or snaps.get(s, {}).get("total_assets") or 0.0)
+                for s in clean_syms
+            }
+        return run_mu_accuracy_audit(
+            tickers=clean_syms,
+            audit_years=req.audit_years,
+            lookback_years=req.lookback_years,
+            vol_model=req.vol_model,
+            cov_model=req.cov_model,
+            blend_weights=(req.w_short, req.w_long, req.w_crisis),
+            source_weights=req.source_weights,
+            prior_mode=req.prior_mode,
+            risk_aversion=req.risk_aversion,
+            deduct_sbc=req.deduct_sbc,
+            valuation_metric=req.valuation_metric,
+            exclude_leveraged=req.exclude_leveraged,
+            is_stock_map=is_stock_map,
+            market_cap_map=market_cap_map,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/expected-returns/history/{ticker}")
+def api_ticker_valuation_history(
+    ticker: str,
+    years: int = 10,
+    deduct_sbc: bool = True,
+    valuation_metric: str = "fcf",
+) -> dict:
+    try:
+        sym = ticker.strip().upper()
+        years_clamped = max(3, min(15, int(years)))
+        is_stock_map, _ = _resolve_asset_metadata_maps([sym])
+        return get_ticker_valuation_history(
+            ticker=sym,
+            years=years_clamped,
+            deduct_sbc=deduct_sbc,
+            is_stock=is_stock_map.get(sym),
+            valuation_metric=valuation_metric,
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -321,6 +398,11 @@ def api_optimize(req: OptimizeRequest) -> dict:
             er_rows = None
         else:
             snaps = fetch_snapshots_batch(tickers)
+            prices_5y = (
+                bundle["close"][tickers]
+                if req.lookback_years >= 5
+                else fetch_price_matrix(tickers, years=5)
+            )
             panel = compute_expected_returns_panel(
                 tickers=tickers,
                 cov_df=risk["cov_df"],
@@ -331,7 +413,11 @@ def api_optimize(req: OptimizeRequest) -> dict:
                 prior_mode=req.prior_mode,
                 risk_aversion=req.risk_aversion,
                 deduct_sbc=req.deduct_sbc,
+                valuation_metric=req.valuation_metric,
                 fcf_probs=(req.prob_bull, req.prob_base, req.prob_bear),
+                use_live_42_snapshot=req.use_live_42_snapshot,
+                as_of_date=pd.Timestamp(rets.index[-1]),
+                prices_df=prices_5y,
                 subjective_targets=req.subjective_targets,
                 run_llm=req.run_llm,
                 force_refresh_llm=req.force_refresh_llm,
@@ -370,19 +456,69 @@ def api_optimize(req: OptimizeRequest) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/strategies")
+def api_list_strategies() -> dict:
+    return load_strategies()
+
+
+@app.post("/api/strategies")
+def api_save_strategy(req: SaveStrategyRequest) -> dict:
+    try:
+        return upsert_strategy(
+            name=req.name,
+            config=req.config,
+            strategy_id=req.id,
+            description=req.description,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/strategies/activate")
+def api_activate_strategy(req: ActivateStrategyRequest) -> dict:
+    try:
+        return set_active_strategy(req.id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.delete("/api/strategies/{strategy_id}")
+def api_delete_strategy(strategy_id: str) -> dict:
+    try:
+        return delete_strategy(strategy_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/backtest")
 def api_backtest(req: BacktestRequest) -> dict:
     try:
-        is_stock_map, sector_map = _resolve_asset_metadata_maps([t.strip().upper() for t in req.tickers])
+        clean_syms = [t.strip().upper() for t in req.tickers]
+        is_stock_map, sector_map = _resolve_asset_metadata_maps(clean_syms)
+        market_cap_map: dict[str, float] | None = None
+        if req.prior_mode == "market_cap":
+            snaps = fetch_snapshots_batch(clean_syms)
+            market_cap_map = {
+                s: float(snaps.get(s, {}).get("market_cap") or snaps.get(s, {}).get("total_assets") or 0.0)
+                for s in clean_syms
+            }
         return run_walk_forward_backtest(
             tickers=req.tickers,
             years=req.years,
+            lookback_years=req.lookback_years,
             estimation_window=req.estimation_window,
             rebalance_freq=req.rebalance_freq,
             vol_model=req.vol_model,
             cov_model=req.cov_model,
             blend_weights=(req.w_short, req.w_long, req.w_crisis),
             pit_mu_mode=req.pit_mu_mode,
+            source_weights=req.source_weights,
+            prior_mode=req.prior_mode,
+            risk_aversion=req.risk_aversion,
+            deduct_sbc=req.deduct_sbc,
+            valuation_metric=req.valuation_metric,
+            use_live_42_snapshot=req.use_live_42_snapshot,
+            market_cap_map=market_cap_map,
             solver_mode=req.solver_mode,
             unlevered_gamma=req.unlevered_gamma,
             max_weight=req.max_weight,
@@ -461,6 +597,45 @@ def api_execution_sim_reset(req: ResetSimRequest) -> dict:
 @app.get("/api/execution/audit")
 def api_execution_audit(limit: int = 25) -> dict:
     return {"records": read_audit_log(limit=limit)}
+
+
+@app.post("/api/playground/analyze")
+def api_playground_analyze(req: PlaygroundAnalyzeRequest) -> dict:
+    try:
+        return run_playground_analysis(
+            ticker=req.ticker,
+            years=req.years,
+            trend_years=req.trend_years,
+            trend_mode=req.trend_mode,
+            band_method=req.band_method,
+            band_k=req.band_k,
+            vol_window_days=req.vol_window_days,
+            percentile_window_years=req.percentile_window_years,
+            price_basis=req.price_basis,
+            deduct_sbc=req.deduct_sbc,
+            rule_signal=req.rule_signal,
+            sizing_mode=req.sizing_mode,
+            low_pct=req.low_pct,
+            high_pct=req.high_pct,
+            weight_low=req.weight_low,
+            weight_mid=req.weight_mid,
+            weight_high=req.weight_high,
+            rebalance_freq=req.rebalance_freq,
+            cost_bps=req.cost_bps,
+            enable_price_in=req.enable_price_in,
+            enable_falsify=req.enable_falsify,
+            falsify_z=req.falsify_z,
+            sma_buffer_pct=req.sma_buffer_pct,
+            suite_max_weight=req.suite_max_weight,
+            event_low_pct=req.event_low_pct,
+            event_high_pct=req.event_high_pct,
+            overwrite_high_pct=req.overwrite_high_pct,
+            overwrite_use_time_exit=req.overwrite_use_time_exit,
+            overwrite_use_mfe_exit=req.overwrite_use_mfe_exit,
+            overwrite_rest_days=req.overwrite_rest_days,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # Serve built React frontend from single port when `wealth_management/ui/dist` exists

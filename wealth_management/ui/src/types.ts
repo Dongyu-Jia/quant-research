@@ -100,6 +100,7 @@ export interface RiskModelResponse {
 }
 
 export interface SourceWeights {
+  ols_trend: number
   reverse_implied: number
   fcf_valuation: number
   analyst_consensus: number
@@ -124,6 +125,7 @@ export interface ExpectedReturnRow {
   is_etf: boolean
   price: number | null
   dividend_yield: number
+  mu_40_ols: number | null
   mu_41_reverse: number
   mu_42_fcf: number | null
   mu_43_analyst: number | null
@@ -134,6 +136,7 @@ export interface ExpectedReturnRow {
   mu_combined: number
   implied_target_price: number | null
   details: {
+    ols_trend?: Record<string, any>
     reverse_implied: Record<string, any>
     fcf_valuation: Record<string, any>
     analyst_consensus: Record<string, any> & { actions?: AnalystAction[] }
@@ -149,6 +152,131 @@ export interface ExpectedReturnsResponse {
   source_weights: SourceWeights
   llm_status: { available: boolean; provider: string; model: string | null }
   rows: ExpectedReturnRow[]
+}
+
+export interface MuAuditModelMetrics {
+  key: string
+  label: string
+  is_active: boolean
+  n_obs: number
+  n_quarters: number
+  rank_ic: number | null
+  ic_hit_rate: number | null
+  ic_t_stat: number | null
+  top_bottom_spread: number | null
+  cs_rmse: number | null
+  cs_mse: number | null
+  cs_oos_r2: number | null
+  total_rmse: number | null
+  total_mae: number | null
+  bias: number | null
+  raw_oos_r2: number | null
+  timing_r2: number | null
+  linear_r: number | null
+}
+
+export interface MuAuditHorizonBlock {
+  key: '3M' | '1Y' | '3Y'
+  label: string
+  is_annualized: boolean
+  n_quarters: number
+  benchmark_cs_rmse: number | null
+  models: MuAuditModelMetrics[]
+  ic_timeline: {
+    dates: string[]
+    blend: (number | null)[]
+    m40?: (number | null)[]
+    m41: (number | null)[]
+    m42: (number | null)[]
+    m43?: (number | null)[]
+    hist: (number | null)[]
+  }
+}
+
+export interface MuAuditScatterPoint {
+  date: string
+  ticker: string
+  pred_blend: number
+  pred_40?: number | null
+  pred_41: number
+  pred_42: number | null
+  pred_43?: number | null
+  realized: number
+}
+
+export interface MuAuditPerAssetRow {
+  ticker: string
+  is_leveraged: boolean
+  n_1y: number
+  avg_40?: number | null
+  avg_41: number | null
+  avg_42: number | null
+  avg_43?: number | null
+  avg_blend: number | null
+  real_1y: number | null
+  rmse_1y: number | null
+  bias_1y: number | null
+  ts_r_41_1y: number | null
+  ts_r_42_1y: number | null
+  ts_r_42_3y: number | null
+  ts_r2_42_3y: number | null
+}
+
+export interface MuAccuracyAuditResponse {
+  meta: {
+    start_date: string
+    end_date: string
+    n_quarters: number
+    n_obs: number
+    tickers_evaluated: string[]
+    excluded_leveraged_tickers: string[]
+    w40_norm?: number
+    w41_norm: number
+    w42_norm: number
+    active_blend_label: string
+  }
+  verdict: {
+    status: 'strong' | 'moderate' | 'weak'
+    headline: string
+    bullets: string[]
+  }
+  horizons: MuAuditHorizonBlock[]
+  scatter_1y: MuAuditScatterPoint[]
+  scatter_3y: MuAuditScatterPoint[]
+  per_asset: MuAuditPerAssetRow[]
+}
+
+export type ValuationMetric = 'fcf' | 'pe' | 'blend'
+
+export interface TickerValuationHistoryResponse {
+  ticker: string
+  mode: 'equity' | 'bond' | 'commodity'
+  years: number
+  active_metric?: 'fcf' | 'pe' | null
+  available_metrics?: ('fcf' | 'pe')[]
+  earning_label: string | null
+  multiple_label: string | null
+  dates: string[]
+  prices: number[]
+  earnings: (number | null)[]
+  multiples: (number | null)[]
+  div_yields: number[]
+  eps_growth: {
+    kind: 'monthly_yoy' | 'annual_fy'
+    label: string
+    dates: string[]
+    values: number[]
+    median: number
+    latest: number
+  } | null
+  quantiles: {
+    p25: number
+    p50: number
+    p75: number
+    current: number
+    current_percentile: number
+  } | null
+  note: string
 }
 
 export interface PortfolioSummary {
@@ -241,9 +369,13 @@ export interface BacktestResponse {
     passed: boolean
     execution_lag: string
     pit_mu_mode: string
+    live_overlay_excluded_weight?: number
+    fully_unified_with_solver?: boolean
     risk_free_source: string
     blocked_snapshot_sources: string[]
     rebalance_count: number
+    last_rebalance_date?: string
+    estimation_window_days?: number
     crash_guard_active_days: number
   }
   period: {
@@ -276,6 +408,8 @@ export interface BacktestResponse {
     tickers: string[]
     weights: Record<string, number[]>
     cash: number[]
+    rebalance_dates?: string[]
+    rebalance_targets?: Record<string, Record<string, number>>
   }
   annual_returns: {
     year: number
@@ -286,6 +420,55 @@ export interface BacktestResponse {
     qqq: number
   }[]
   latest_oos_weights: Record<string, number>
+  latest_target_weights?: Record<string, number>
+}
+
+export interface StrategyConfig {
+  tickers: string[]
+  lookback_years: number
+  vol_model: string
+  cov_model: string
+  w_short: number
+  w_long: number
+  w_crisis: number
+  source_weights: SourceWeights
+  aggregation_mode: 'weighted_avg' | 'black_litterman'
+  prior_mode: 'risk_parity' | 'market_cap'
+  risk_aversion?: number
+  deduct_sbc: boolean
+  valuation_metric?: ValuationMetric
+  use_live_42_snapshot?: boolean
+  subjective_targets: Record<string, string>
+  solver_mode: string
+  unlevered_gamma: number
+  max_weight: number
+  max_single_stock_weight: number
+  max_sector_weight: number
+  min_assets: number
+  min_sectors: number
+  min_active_weight: number
+  allow_cash: boolean
+  allow_short: boolean
+  max_leverage: number
+  bt_years: number
+  rebalance_freq: string
+  cost_bps: number
+  band_threshold: number
+  enable_crash_guard: boolean
+  crash_guard_vol_cap: number
+}
+
+export interface StrategyItem {
+  id: string
+  name: string
+  description: string
+  updated_at: number
+  config: StrategyConfig
+}
+
+export interface StrategyStoreResponse {
+  active_id: string
+  strategies: StrategyItem[]
 }
 
 export interface BrokerPosition {
@@ -344,5 +527,238 @@ export interface RebalancePlanResponse {
     cash_sufficient_no_margin: boolean
     warnings: string[]
     all_clear: boolean
+  }
+}
+
+export interface PlaygroundPerfMetrics {
+  total_return: number
+  cagr: number
+  ann_vol: number
+  sharpe: number
+  max_drawdown: number
+  calmar: number
+  avg_exposure: number
+  annual_turnover: number
+  total_cost_drag: number
+}
+
+export interface PlaygroundAnalyzeResponse {
+  ticker: string
+  name: string
+  valuation_mode: 'etf' | 'stock' | 'bond' | 'none'
+  pe_label: string | null
+  pfcf_label: string | null
+  has_pe: boolean
+  has_pfcf: boolean
+  lookthrough: {
+    base_etf: string
+    holdings_count: number
+    coverage_weight: number
+    current_cr: number | null
+  } | null
+  params: {
+    years: number
+    trend_years: number
+    trend_mode: 'rolling' | 'static'
+    band_method: 'trend_residual' | 'ewma_vol' | 'bollinger'
+    band_k: number
+    vol_window_days?: number
+    effective_vol_window_days?: number
+    vol_description?: string
+    percentile_window_years: number
+    price_basis: 'total_return' | 'price_only'
+    deduct_sbc: boolean
+  }
+  snapshot: {
+    as_of: string
+    price: number
+    dividend_yield: number
+    trend_price: number | null
+    trend_deviation: number | null
+    upper_k: number | null
+    lower_k: number | null
+    dist_to_upper: number | null
+    dist_to_lower: number | null
+    trend_pct: number | null
+    z_score: number | null
+    slope_ann: number | null
+    pe: number | null
+    pe_pct: number | null
+    pe_median: number | null
+    pfcf: number | null
+    pfcf_pct: number | null
+    pfcf_median: number | null
+    bond_yield: number | null
+    regime_summary: string
+  }
+  series: {
+    dates: string[]
+    price: (number | null)[]
+    adj_price?: (number | null)[]
+    trend_price: (number | null)[]
+    upper_k: (number | null)[]
+    lower_k: (number | null)[]
+    upper_1: (number | null)[]
+    lower_1: (number | null)[]
+    upper_3?: (number | null)[]
+    lower_3?: (number | null)[]
+    sma50: (number | null)[]
+    sma200: (number | null)[]
+    trend_pct: (number | null)[]
+    z_score: (number | null)[]
+    pe: (number | null)[]
+    pe_pct: (number | null)[]
+    pfcf: (number | null)[]
+    pfcf_pct: (number | null)[]
+    cash_conversion: (number | null)[]
+    bond_yield: (number | null)[]
+  }
+  percentile_attribution?: Record<
+    string,
+    {
+      label: string
+      total_days: number
+      total_return: number
+      total_log_return: number
+      current_pct: number | null
+      bands: {
+        band: string
+        tag: string
+        days: number
+        time_share: number
+        cum_contrib: number
+        log_contrib: number
+        return_share: number | null
+        band_cagr: number | null
+        band_ann_vol: number | null
+        win_day_rate: number | null
+        fwd_1y_avg: number | null
+        fwd_1y_win_rate: number | null
+        fwd_1y_n: number
+        is_current: boolean
+      }[]
+    }
+  >
+  backtest: {
+    available: boolean
+    reason?: string
+    rule_signal?: string
+    sizing_mode?: string
+    current_signal_pct?: number | null
+    current_target_weight?: number
+    trade_count?: number
+    metrics?: {
+      strategy: PlaygroundPerfMetrics
+      buy_hold: PlaygroundPerfMetrics
+    }
+    curves?: {
+      dates: string[]
+      strategy: number[]
+      buy_hold: number[]
+      dd_strategy: number[]
+      dd_buy_hold: number[]
+      weights: number[]
+      signal_pct: (number | null)[]
+    }
+    trade_markers?: {
+      date: string
+      action: 'UP' | 'DOWN'
+      from_w: number
+      to_w: number
+      signal_pct: number
+    }[]
+  }
+  strategy_suite?: {
+    available: boolean
+    reason?: string
+    rows?: (PlaygroundPerfMetrics & {
+      key: string
+      label: string
+      trades: number
+      current_target_weight: number
+    })[]
+    curves?: {
+      dates: string[]
+      buy_hold: number[]
+      sma200_raw: number[]
+      sma200_buf: number[]
+      event_ledger: number[]
+      sma200_event_combo: number[]
+      single_event_overwrite?: number[]
+      w_sma200_raw: number[]
+      w_sma200_buf: number[]
+      w_event_ledger: number[]
+      w_sma200_event_combo: number[]
+      w_single_event_overwrite?: number[]
+      edge_score: number[]
+    }
+    overwrite?: {
+      stats: {
+        overwrites: number
+        time_exits: number
+        mfe_exits: number
+        no_excess_exits: number
+        rest_reentries: number
+      }
+      holding_today: boolean
+      current_event: {
+        kind: 'LOW' | 'HIGH'
+        open_date: string
+        open_price: number
+        excess_window_label: string
+        excess_window_days: number
+        elapsed_days: number
+        mfe_median_target: number
+        realized: number
+        holding: boolean
+        exited: boolean
+        exit_reason: string | null
+      } | null
+      recent_log: {
+        date: string
+        action: string
+        kind: string
+        price: number
+        detail: string
+      }[]
+    }
+    ledger?: {
+      stats: {
+        opened: number
+        realized: number
+        falsified: number
+        expired: number
+        currently_open: number
+      }
+      active_edge_today: number
+      open_tickets: {
+        side: 'BULL' | 'BEAR'
+        horizon: '30D' | '90D' | '1Y'
+        open_date: string
+        open_price: number
+        target_return: number
+        mfe_target: number
+        realized: number
+        remaining_days: number
+        z_req: number | null
+        status: 'OPEN' | 'REALIZED' | 'FALSIFIED' | 'EXPIRED'
+        close_date: string | null
+        reason: string
+      }[]
+      recent_closed: {
+        side: 'BULL' | 'BEAR'
+        horizon: '30D' | '90D' | '1Y'
+        open_date: string
+        open_price: number
+        target_return: number
+        mfe_target: number
+        realized: number
+        remaining_days: number
+        z_req: number | null
+        status: 'OPEN' | 'REALIZED' | 'FALSIFIED' | 'EXPIRED'
+        close_date: string | null
+        reason: string
+      }[]
+    }
   }
 }

@@ -11,8 +11,13 @@ from wealth_management.config import DEFAULT_RISK_AVERSION, TRADING_DAYS_PER_YEA
 from wealth_management.data.fundamentals import fetch_sec_pit_fcf_series
 from wealth_management.data.market_data import (
     compute_returns,
+    fetch_ohlcv_bundle,
     fetch_price_matrix,
     get_daily_risk_free_returns,
+)
+from wealth_management.models.expected_returns import (
+    compute_causal_ols_trend_mu,
+    compute_causal_reverse_implied_pi,
 )
 from wealth_management.models.optimizer import (
     PortfolioConstraints,
@@ -22,13 +27,17 @@ from wealth_management.models.optimizer import (
     solve_risk_parity_erc,
 )
 from wealth_management.models.risk import build_risk_model
+from wealth_management.models.valuation_pit import (
+    evaluate_pit_42_at_date,
+    load_pit_valuation_context,
+)
 
 
 # Blocked snapshot-only sources that MUST NEVER enter historical backtests
 BLOCKED_SNAPSHOT_SOURCES = [
-    "4.3 华尔街当期机构目标价 (仅当前截面，无历史点位)",
-    "4.4 大语言模型当期新闻预测 (仅当前新闻快照，防未来信息穿越)",
-    "4.5 当期主观目标价 (事后认知，严禁回测穿越)",
+    "D. 华尔街当期机构目标价 (仅覆盖个股且无全标的截面)",
+    "E. 大语言模型当期新闻预测 (仅当前新闻快照，防未来信息穿越)",
+    "F. 当期主观目标价 (事后认知，严禁回测穿越)",
 ]
 
 
@@ -41,56 +50,106 @@ def _estimate_pit_mu(
     pit_mu_mode: str,
     sec_fcf_cache: dict[str, pd.DataFrame],
     risk_aversion: float = DEFAULT_RISK_AVERSION,
+    prior_mode: str = "risk_parity",
+    source_weights: dict[str, float] | None = None,
+    market_cap_map: dict[str, float] | None = None,
+    pit_ctx: dict[str, Any] | None = None,
+    deduct_sbc: bool = True,
+    valuation_metric: str = "fcf",
 ) -> pd.Series:
     """
     Estimate expected returns strictly Point-in-Time using ONLY information available on or before `as_of_date`.
 
-    Modes:
-      - 'reverse_implied_pit' (default): Pi_t = rf_t + gamma * Sigma_t @ w_inv_vol_t (4.1 causal)
-      - 'sec_fcf_pit_blend': 4.1 causal prior blended with SEC EDGAR FCF Yield strictly filtered by `filed <= as_of_date`
-      - 'risk_parity_only': Constant vector (unused by ERC/HRP)
+    Strictly inherits Step 3's unified strategy settings (`source_weights`, `prior_mode`, `risk_aversion`, `deduct_sbc`):
+      - 4.1 `reverse_implied`: exact same formula as Module 4 (`risk_parity` or `market_cap` prior)
+      - 4.2 `fcf_valuation`: calls the EXACT SAME `evaluate_pit_42_at_date()` function as Module 4
+        (historical index P/E for ETFs + SEC PIT FCF/EPS for Stocks/BDCs + FRED Treasury yields for Bonds!)
+      - 4.3/4.4/4.5 (live-only snapshot views): automatically excluded historically and remaining causal
+        weights renormalized to 100% per asset (zero lookahead).
     """
     tickers = list(cov_df.columns)
-    vols = np.sqrt(np.maximum(np.diag(cov_df.values), 1e-10))
-    # Exclude ultra-low-vol cash-equivalent ETFs (e.g. SGOV < 3% vol) from 1/vol risky prior
-    risky_mask = vols >= 0.03
-    inv_vol = np.where(risky_mask, 1.0 / vols, 0.0) if np.any(risky_mask) else (1.0 / vols)
-    w_prior = inv_vol / inv_vol.sum()
-    pi_vals = rf_annual + risk_aversion * (cov_df.values @ w_prior)
-    pi_series = pd.Series(pi_vals, index=tickers)
+    pi_series, _, _ = compute_causal_reverse_implied_pi(
+        cov_df=cov_df,
+        risk_free_rate=rf_annual,
+        risk_aversion=risk_aversion,
+        prior_mode=prior_mode,
+        market_cap_map=market_cap_map,
+    )
 
-    if pit_mu_mode == "reverse_implied_pit" or pit_mu_mode == "risk_parity_only":
+    if pit_mu_mode == "risk_parity_only":
         return pi_series
 
-    if pit_mu_mode == "sec_fcf_pit_blend":
-        blended = pi_series.copy()
-        for sym in tickers:
-            sec_df = sec_fcf_cache.get(sym)
-            if sec_df is None or sec_df.empty:
-                continue
-            # STRICT POINT-IN-TIME FILTER: only filings published ON OR BEFORE `as_of_date`
-            known = sec_df.loc[sec_df["filed"] <= as_of_date]
-            if known.empty:
-                continue
-            latest = known.iloc[-1]
-            fcf_ps = latest.get("fcf_per_share")
-            price_t = float(hist_prices[sym].iloc[-1]) if sym in hist_prices.columns else np.nan
-            if pd.isna(fcf_ps) or pd.isna(price_t) or price_t <= 0 or fcf_ps <= 0:
-                continue
-            fcf_yield = float(np.clip(fcf_ps / price_t, 0.005, 0.15))
-            # Point-in-time FCF growth from previous known 10-K filings only
-            growth = 0.06
-            if len(known) >= 2:
-                prev_fcf = known.iloc[-2].get("fcf_per_share")
-                if pd.notna(prev_fcf) and prev_fcf > 0:
-                    raw_g = float(fcf_ps / prev_fcf - 1.0)
-                    growth = float(np.clip(0.5 * raw_g + 0.5 * 0.06, -0.05, 0.20))
-            # Expected return proxy = FCF yield + shrunk sustainable FCF growth (mean-reversion disciplined)
-            mu_fcf_pit = float(np.clip(fcf_yield + 0.55 * growth, 0.0, 0.30))
-            blended.loc[sym] = 0.55 * float(pi_series.loc[sym]) + 0.45 * mu_fcf_pit
-        return blended
+    if source_weights is not None:
+        w40 = max(0.0, float(source_weights.get("ols_trend", 0.0)))
+        w41 = max(0.0, float(source_weights.get("reverse_implied", 0.0)))
+        w42 = max(0.0, float(source_weights.get("fcf_valuation", 0.0)))
+        if w40 <= 1e-9 and w41 <= 1e-9 and w42 <= 1e-9:
+            return pi_series
+        use_ols = w40 > 1e-9
+        use_fcf = w42 > 1e-9
+    else:
+        use_ols = False
+        use_fcf = pit_mu_mode == "sec_fcf_pit_blend"
+        w40, w41, w42 = (0.0, 0.55, 0.45) if use_fcf else (0.0, 1.0, 0.0)
 
-    return pi_series
+    if not use_ols and not use_fcf:
+        return pi_series
+
+    s40 = (
+        compute_causal_ols_trend_mu(hist_prices, tickers, as_of_date=as_of_date, window_years=5)
+        if use_ols
+        else {}
+    )
+
+    blended = pi_series.copy()
+    for sym in tickers:
+        active_vals: list[tuple[float, float]] = []
+        if w41 > 1e-9:
+            active_vals.append((w41, float(pi_series.loc[sym])))
+
+        if use_ols:
+            e40 = s40.get(sym, {})
+            if e40.get("available") and e40.get("mu") is not None:
+                active_vals.append((w40, float(e40["mu"])))
+
+        if use_fcf:
+            mu_42: float | None = None
+            if pit_ctx is not None:
+                res_42 = evaluate_pit_42_at_date(
+                    sym=sym,
+                    as_of_date=as_of_date,
+                    ctx=pit_ctx,
+                    deduct_sbc=deduct_sbc,
+                    valuation_metric=valuation_metric,
+                )
+                if res_42.get("available") and res_42.get("mu") is not None:
+                    mu_42 = float(res_42["mu"])
+            else:
+                # Legacy SEC-only fallback for synthetic unit tests passing prices directly
+                sec_df = sec_fcf_cache.get(sym)
+                if sec_df is not None and not sec_df.empty:
+                    known = sec_df.loc[sec_df["filed"] <= as_of_date]
+                    if not known.empty:
+                        latest = known.iloc[-1]
+                        fcf_ps = latest.get("fcf_per_share")
+                        price_t = float(hist_prices[sym].iloc[-1]) if sym in hist_prices.columns else np.nan
+                        if pd.notna(fcf_ps) and pd.notna(price_t) and price_t > 0 and fcf_ps > 0:
+                            fcf_yield = float(np.clip(fcf_ps / price_t, 0.005, 0.15))
+                            growth = 0.06
+                            if len(known) >= 2:
+                                prev_fcf = known.iloc[-2].get("fcf_per_share")
+                                if pd.notna(prev_fcf) and prev_fcf > 0:
+                                    growth = float(np.clip(0.5 * (fcf_ps / prev_fcf - 1.0) + 0.03, -0.05, 0.20))
+                            mu_42 = float(np.clip(fcf_yield + 0.55 * growth, 0.0, 0.30))
+            if mu_42 is not None:
+                active_vals.append((w42, mu_42))
+
+        tot_w = sum(w for w, _ in active_vals)
+        if tot_w > 1e-9:
+            blended.loc[sym] = sum((w / tot_w) * val for w, val in active_vals)
+        else:
+            blended.loc[sym] = float(pi_series.loc[sym])
+    return blended
 
 
 def _solve_step_weights(
@@ -142,29 +201,71 @@ def _apply_tolerance_band(
     w_target: np.ndarray,
     band: float,
     trade_to_edge: bool = True,
+    allow_cash: bool = True,
 ) -> np.ndarray:
     """
     Davis-Norman optimal control rebalancing:
     If max(|w_current - w_target|) <= band, hold current weights (zero turnover).
     Otherwise, trade breaching assets back to the band boundary (not center) to save costs.
+    When `allow_cash=False` and target is fully invested (sum == 1), enforce self-financing
+    rebalancing so residual cash NEVER leaks above 0%.
     """
+    force_full_invest = (
+        not allow_cash
+        and bool(np.all(w_target >= -1e-6))
+        and abs(float(np.sum(w_target)) - 1.0) <= 1e-3
+    )
     if band <= 0:
-        return w_target
+        return w_target.copy()
+
     diff = w_current - w_target
-    if float(np.max(np.abs(diff))) <= band:
+    cash_breach = force_full_invest and abs(float(np.sum(w_current)) - 1.0) > 1e-4
+    if float(np.max(np.abs(diff))) <= band and not cash_breach:
         return w_current.copy()
     if not trade_to_edge:
         return w_target.copy()
+
     new_w = w_current.copy()
     over = diff > band
     under = diff < -band
     new_w[over] = w_target[over] + band
     new_w[under] = w_target[under] - band
+
     # Ensure non-negative & unlevered constraint if target itself is unlevered
     if np.all(w_target >= -1e-6) and np.sum(w_target) <= 1.0 + 1e-6:
         new_w = np.clip(new_w, 0.0, 1.0)
-        if np.sum(new_w) > 1.0:
-            new_w = new_w / np.sum(new_w)
+        total = float(np.sum(new_w))
+        if force_full_invest and abs(total - 1.0) > 1e-7:
+            if total < 1.0:
+                # Self-financing: deploy remaining cash toward assets still below w_target
+                gap = 1.0 - total
+                deficit = np.maximum(w_target - new_w, 0.0)
+                def_sum = float(np.sum(deficit))
+                if def_sum >= gap and def_sum > 1e-12:
+                    new_w = new_w + deficit * (gap / def_sum)
+                else:
+                    new_w = new_w + deficit
+                    rem = float(np.sum(new_w))
+                    if rem > 1e-12:
+                        new_w = new_w / rem
+                    else:
+                        new_w = w_target.copy()
+            elif total > 1.0:
+                # Self-financing: trim excess weight from assets still above w_target first
+                gap = total - 1.0
+                surplus = np.maximum(new_w - w_target, 0.0)
+                sur_sum = float(np.sum(surplus))
+                if sur_sum >= gap and sur_sum > 1e-12:
+                    new_w = new_w - surplus * (gap / sur_sum)
+                else:
+                    new_w = new_w - surplus
+                    rem = float(np.sum(new_w))
+                    if rem > 1e-12:
+                        new_w = new_w / rem
+                    else:
+                        new_w = w_target.copy()
+        elif total > 1.0:
+            new_w = new_w / total
     return new_w
 
 
@@ -235,12 +336,20 @@ def run_walk_forward_backtest(
     tickers: list[str],
     prices: pd.DataFrame | None = None,
     years: int = 8,
+    lookback_years: int | None = None,
     estimation_window: int = 252 * 2,
     rebalance_freq: str = "Q",         # 'M' | 'Q' | 'W'
     vol_model: str = "blend_conservative",
     cov_model: str = "weighted_blend_lw",
     blend_weights: tuple[float, float, float] = (0.35, 0.55, 0.10),
-    pit_mu_mode: str = "reverse_implied_pit",  # 'reverse_implied_pit' | 'sec_fcf_pit_blend' | 'shrinkage_mean_pit' | 'risk_parity_only'
+    pit_mu_mode: str = "reverse_implied_pit",  # Legacy fallback when source_weights is None
+    source_weights: dict[str, float] | None = None,
+    prior_mode: str = "risk_parity",
+    risk_aversion: float = DEFAULT_RISK_AVERSION,
+    deduct_sbc: bool = True,
+    valuation_metric: str = "fcf",
+    use_live_42_snapshot: bool = False,
+    market_cap_map: dict[str, float] | None = None,
     solver_mode: str = "unlevered",
     unlevered_gamma: float = 2.0,
     max_weight: float = 0.35,
@@ -259,16 +368,21 @@ def run_walk_forward_backtest(
     enable_crash_guard: bool = False,   # Daily causal EWMA vol brake (recommended only for levered modes)
     crash_guard_vol_cap: float = 0.18,
     rf_daily_override: pd.Series | None = None,
+    pit_ctx_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Run strictly causal Walk-Forward Backtest.
     Every signal computed at close of day `t` takes effect starting at day `t + 1`.
     """
     clean_tickers = [t.strip().upper() for t in tickers]
+    eff_lookback_yrs = lookback_years if lookback_years is not None else max(1, int(round(estimation_window / TRADING_DAYS_PER_YEAR)))
+    ohlc_bundle: dict[str, pd.DataFrame] | None = None
     if prices is None:
-        # Fetch extra years for warm-up estimation window
-        fetch_yrs = max(years + 3, 6)
-        prices = fetch_price_matrix(clean_tickers, years=fetch_yrs)
+        # Fetch full OHLCV bundle (matches Tab 4's risk model incl. Yang-Zhang!)
+        warmup_yrs = max(eff_lookback_yrs, int(np.ceil(estimation_window / TRADING_DAYS_PER_YEAR))) + 1
+        fetch_yrs = max(years + warmup_yrs, 6)
+        ohlc_bundle = fetch_ohlcv_bundle(clean_tickers, years=fetch_yrs)
+        prices = ohlc_bundle["close"]
 
     valid_tickers = [t for t in clean_tickers if t in prices.columns]
     # Support Dynamic Asset Entry (newer tickers like QQQI join only after accumulating causal history)
@@ -295,11 +409,23 @@ def run_walk_forward_backtest(
         else get_daily_risk_free_returns(dates)
     )
 
-    # Pre-fetch SEC EDGAR PIT FCF tables only if needed
+    # Pre-load unified causal 4.2 PIT valuation context whenever Step 3 uses 4.2 valuation
+    need_pit_42 = (
+        (source_weights is not None and float(source_weights.get("fcf_valuation", 0.0)) > 1e-9)
+        or (source_weights is None and pit_mu_mode == "sec_fcf_pit_blend")
+    )
     sec_fcf_cache: dict[str, pd.DataFrame] = {}
-    if pit_mu_mode == "sec_fcf_pit_blend":
-        for sym in valid_tickers:
-            sec_fcf_cache[sym] = fetch_sec_pit_fcf_series(sym)
+    pit_ctx: dict[str, Any] | None = pit_ctx_override
+    if need_pit_42 and pit_ctx is None:
+        if ohlc_bundle is not None:
+            pit_ctx = load_pit_valuation_context(
+                valid_tickers,
+                years=max(years + eff_lookback_yrs + 2, 16),
+                is_stock_map=is_stock_map,
+            )
+        else:
+            for sym in valid_tickers:
+                sec_fcf_cache[sym] = fetch_sec_pit_fcf_series(sym)
 
     rebal_set = _compute_rebalance_dates(dates[start_idx:], rebalance_freq)
     # Always rebalance on the very first OOS signal day (start_idx - 1) so day `start_idx` has live weights
@@ -325,11 +451,17 @@ def run_walk_forward_backtest(
     def _compute_target_at(idx_pos: int) -> np.ndarray:
         """
         Compute target weights strictly using data `<= idx_pos` (ZERO look-ahead).
-        Dynamic Asset Entry: only assets with >= 126 trading days of causal history up to `idx_pos`
-        are eligible; newer/unlisted tickers receive strictly 0.0% weight until eligible.
+        Matches Tab 4's exact calendar lookback window & OHLC risk model so the same
+        causal strategy yields bit-for-bit aligned target weights.
         """
-        win_start = max(0, idx_pos + 1 - estimation_window)
-        hist_r_all = rets.iloc[win_start : idx_pos + 1]
+        as_of = dates[idx_pos]
+        if lookback_years is not None:
+            # Exact same calendar span as `fetch_ohlcv_bundle(..., years=lookback_years)` in Tab 4!
+            cal_start = as_of - pd.Timedelta(days=int(lookback_years * 365.25) + 45)
+            hist_r_all = rets.loc[(rets.index >= cal_start) & (rets.index <= as_of)]
+        else:
+            win_start = max(0, idx_pos + 1 - estimation_window)
+            hist_r_all = rets.iloc[win_start : idx_pos + 1]
         eligible = [
             sym
             for sym in valid_tickers
@@ -341,16 +473,22 @@ def run_walk_forward_backtest(
             return np.zeros(n_assets, dtype=float)
 
         hist_r = hist_r_all[eligible]
-        hist_p = prices.loc[hist_r.index, eligible]
-        as_of = dates[idx_pos]
+        # Pass full strictly causal price history (<= as_of) so 4.0 always fits exact trailing 5Y even when lookback_years < 5
+        hist_p = prices.loc[:as_of, eligible]
+        hist_ohlc = (
+            {k: df_k.reindex(hist_r.index)[eligible] for k, df_k in ohlc_bundle.items() if k in {"open", "high", "low", "close"}}
+            if ohlc_bundle is not None
+            else None
+        )
         rf_ann = float(rf_daily.iloc[idx_pos] * TRADING_DAYS_PER_YEAR)
 
-        # Use fast_mode=True for non-GARCH models; if GARCH chosen, run arch on rebalance points
+        # Use fast_mode=True for non-GARCH models; pass exact causal OHLC so Yang-Zhang matches Tab 4
         risk = build_risk_model(
             hist_r,
             vol_model=vol_model,
             cov_model=cov_model,
             blend_weights=blend_weights,
+            ohlc=hist_ohlc,
             fast_mode=(vol_model not in {"garch_11", "gjr_garch"}),
         )
         cov_df = risk["cov_df"]
@@ -362,6 +500,13 @@ def run_walk_forward_backtest(
             rf_annual=rf_ann,
             pit_mu_mode=pit_mu_mode,
             sec_fcf_cache=sec_fcf_cache,
+            risk_aversion=risk_aversion,
+            prior_mode=prior_mode,
+            source_weights=source_weights,
+            market_cap_map=market_cap_map,
+            pit_ctx=pit_ctx,
+            deduct_sbc=deduct_sbc,
+            valuation_metric=valuation_metric,
         )
         step_constraints = PortfolioConstraints(
             max_weight=max_weight,
@@ -399,7 +544,15 @@ def run_walk_forward_backtest(
     pending_cost = init_turnover * (cost_bps / 10000.0)
     held_w = target_w.copy()
     cash_w = 1.0 - float(np.sum(held_w))
+    if abs(cash_w) < 1e-9:
+        cash_w = 0.0
     rebalance_count += 1
+    last_rebalance_date = dates[first_signal_idx].strftime("%Y-%m-%d")
+    # Track exact OOS indices where a freshly rebalanced portfolio takes effect (zero market drift!)
+    rebal_effective_indices: list[int] = [0]
+    rebal_targets_by_idx: dict[int, tuple[np.ndarray, float]] = {
+        0: (target_w.copy(), cash_w),
+    }
 
     # Walk-forward daily loop over out-of-sample days `t = start_idx .. len(rets)-1`
     for k in range(oos_len):
@@ -434,8 +587,21 @@ def run_walk_forward_backtest(
         if is_rebal_day:
             base_target_w = _compute_target_at(t)
             desired_w = base_target_w * current_guard_scale
-            next_w = _apply_tolerance_band(drifted_w, desired_w, band=band_threshold, trade_to_edge=True)
+            next_w = _apply_tolerance_band(
+                drifted_w,
+                desired_w,
+                band=band_threshold,
+                trade_to_edge=True,
+                allow_cash=allow_cash,
+            )
             rebalance_count += 1
+            last_rebalance_date = dates[t].strftime("%Y-%m-%d")
+            if k + 1 < oos_len:
+                rebal_effective_indices.append(k + 1)
+                des_cash = 1.0 - float(np.sum(desired_w))
+                if abs(des_cash) < 1e-9:
+                    des_cash = 0.0
+                rebal_targets_by_idx[k + 1] = (desired_w.copy(), des_cash)
 
         # Optional daily causal EWMA volatility crash-guard: brakes on spike AND automatically recovers when vol calms
         if enable_crash_guard and np.sum(np.abs(base_target_w)) > 1e-4:
@@ -454,9 +620,11 @@ def run_walk_forward_backtest(
             pending_cost = step_turnover * (cost_bps / 10000.0)
             held_w = next_w
             cash_w = 1.0 - float(np.sum(held_w))
+            if abs(cash_w) < 1e-9:
+                cash_w = 0.0
         else:
             held_w = drifted_w
-            cash_w = drifted_cash
+            cash_w = 0.0 if abs(drifted_cash) < 1e-9 else drifted_cash
 
     oos_dates = dates[start_idx:]
     strat_ret_s = pd.Series(port_rets, index=oos_dates, name="Strategy")
@@ -508,9 +676,22 @@ def run_walk_forward_backtest(
     dd_qqq = w_qqq / w_qqq.cummax() - 1.0
 
     step = max(1, len(oos_dates) // 280)
-    idx_sub = list(range(0, len(oos_dates), step))
-    if idx_sub[-1] != len(oos_dates) - 1:
-        idx_sub.append(len(oos_dates) - 1)
+    base_sub = set(range(0, len(oos_dates), step))
+    base_sub.add(len(oos_dates) - 1)
+    # Guarantee EVERY exact rebalance effective date (zero market drift!) is preserved in the timeline
+    base_sub.update(rebal_effective_indices)
+    idx_sub = sorted(base_sub)
+    rebal_eff_set = set(rebal_effective_indices)
+    rebalance_dates_str = [oos_dates[i].strftime("%Y-%m-%d") for i in idx_sub if i in rebal_eff_set]
+    rebalance_targets_map: dict[str, dict[str, float]] = {}
+    for i in idx_sub:
+        if i in rebal_targets_by_idx:
+            t_vec, t_cash = rebal_targets_by_idx[i]
+            d_str = oos_dates[i].strftime("%Y-%m-%d")
+            rebalance_targets_map[d_str] = {
+                **{sym: round(float(t_vec[j]), 4) for j, sym in enumerate(valid_tickers)},
+                "CASH": round(float(t_cash), 4),
+            }
 
     # Annual returns breakdown table
     annual_rows = []
@@ -527,14 +708,45 @@ def run_walk_forward_backtest(
             }
         )
 
+    # Also compute exact end-of-period target weights (T close -> T+1 active) using the identical engine
+    latest_target_vec = _compute_target_at(len(rets) - 1)
+    latest_target_cash = 1.0 - float(np.sum(latest_target_vec))
+    if abs(latest_target_cash) < 1e-9:
+        latest_target_cash = 0.0
+
+    w40_cfg = float((source_weights or {}).get("ols_trend", 0.0))
+    w41_cfg = float((source_weights or {}).get("reverse_implied", 1.0 if pit_mu_mode != "risk_parity_only" else 0.0))
+    w42_cfg = float((source_weights or {}).get("fcf_valuation", 0.45 if pit_mu_mode == "sec_fcf_pit_blend" else 0.0))
+    live_overlay_weight = sum(
+        float((source_weights or {}).get(k, 0.0))
+        for k in ("analyst_consensus", "llm_news", "subjective")
+    )
+    causal_sum = w40_cfg + w41_cfg + w42_cfg
+    parts: list[str] = []
+    if causal_sum > 1e-9:
+        if w40_cfg > 1e-9:
+            parts.append(f"A. 5Y OLS {round(w40_cfg / causal_sum * 100)}%")
+        if w41_cfg > 1e-9:
+            parts.append(f"B. 公式反推 {round(w41_cfg / causal_sum * 100)}%")
+        if w42_cfg > 1e-9:
+            parts.append(f"C. 基本面估值 {round(w42_cfg / causal_sum * 100)}%")
+    else:
+        parts.append("B. 公式反推 100%")
+    causal_mode_label = f"与第 3 页完全同源（{' + '.join(parts)}）"
+    fully_unified = bool(live_overlay_weight <= 1e-6 and (w42_cfg <= 1e-6 or not use_live_42_snapshot))
+
     return {
         "anti_lookahead_audit": {
             "passed": True,
             "execution_lag": "T日收盘计算信号 -> T+1日生效 (Strict 1-Day Lag)",
-            "pit_mu_mode": pit_mu_mode,
+            "pit_mu_mode": causal_mode_label,
+            "live_overlay_excluded_weight": round(live_overlay_weight, 4),
+            "fully_unified_with_solver": fully_unified,
             "risk_free_source": "FRED DGS3MO 历史真实日化利率",
             "blocked_snapshot_sources": BLOCKED_SNAPSHOT_SOURCES,
             "rebalance_count": rebalance_count,
+            "last_rebalance_date": last_rebalance_date,
+            "estimation_window_days": int(estimation_window),
             "crash_guard_active_days": crash_guard_days,
         },
         "period": {
@@ -570,11 +782,17 @@ def run_walk_forward_backtest(
                 for j, sym in enumerate(valid_tickers)
             },
             "cash": [round(float(cash_hist[i]), 4) for i in idx_sub],
+            "rebalance_dates": rebalance_dates_str,
+            "rebalance_targets": rebalance_targets_map,
         },
         "annual_returns": annual_rows,
         "latest_oos_weights": {
             **{sym: round(float(weights_hist[-1, j]), 4) for j, sym in enumerate(valid_tickers)},
             "CASH": round(float(cash_hist[-1]), 4),
+        },
+        "latest_target_weights": {
+            **{sym: round(float(latest_target_vec[j]), 4) for j, sym in enumerate(valid_tickers)},
+            "CASH": round(float(latest_target_cash), 4),
         },
     }
 

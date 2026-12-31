@@ -107,6 +107,8 @@ def _solve_cvxpy_utility_with_constraints(
                     if unlevered and np.sum(sol) > 1.0:
                         sol = sol / np.sum(sol)
                 sol[np.abs(sol) < 1e-4] = 0.0
+                if unlevered and not allow_cash and np.sum(sol) > 1e-8:
+                    sol = sol / np.sum(sol)
                 return sol
         except Exception:
             continue
@@ -144,10 +146,15 @@ def _enforce_cardinality_and_sector_constraints(
     )
     if w0 is None:
         # Relaxed fallback if constraints were infeasible
-        notes.append("约束组合过紧导致无可行解，已自动放宽行业上限重算。")
+        notes.append("约束组合过紧导致无可行解，已自动放宽行业/单标的上限重算。")
+        min_needed_cap = 1.0 / max(n, 1) + 0.02
         relaxed = PortfolioConstraints(
-            max_weight=max(c.max_weight, 1.0 / max(n, 1) + 0.02),
-            max_single_stock_weight=c.max_single_stock_weight,
+            max_weight=max(c.max_weight, min_needed_cap),
+            max_single_stock_weight=(
+                max(c.max_single_stock_weight, min_needed_cap)
+                if (c.max_single_stock_weight is not None and (not unlevered or allow_cash))
+                else (None if (unlevered and not allow_cash) else c.max_single_stock_weight)
+            ),
             max_sector_weight=None,
             is_stock_map=c.is_stock_map,
             sector_map=c.sector_map,

@@ -1,54 +1,69 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   BarChart3,
+  Briefcase,
   Compass,
+  CopyPlus,
+  FlaskConical,
   KeyRound,
   Layers,
   LineChart,
+  Save,
   Send,
+  Trash2,
   X,
 } from 'lucide-react'
 import {
+  activateStrategy,
+  deleteStrategy,
   fetchCatalog,
   fetchExpectedReturns,
   fetchHealth,
+  fetchMuAccuracyAudit,
   fetchOptimize,
   fetchRiskModel,
+  fetchStrategies,
   fetchUniverseOverview,
   fmtPct,
   runBacktest,
+  saveStrategy,
 } from './api'
 import { BacktestView } from './components/BacktestView'
 import { ExecutionView } from './components/ExecutionView'
 import { ExpectedReturnsView } from './components/ExpectedReturnsView'
 import { OptimizerView } from './components/OptimizerView'
+import { PlaygroundView } from './components/PlaygroundView'
 import { RiskModelView } from './components/RiskModelView'
 import { UniverseView } from './components/UniverseView'
 import type {
   BacktestResponse,
   CatalogResponse,
   ExpectedReturnsResponse,
+  MuAccuracyAuditResponse,
   OptimizeResponse,
   RiskModelResponse,
   SourceWeights,
+  StrategyConfig,
+  StrategyItem,
   UniverseOverviewResponse,
+  ValuationMetric,
 } from './types'
 
-type TabId = 'universe' | 'risk' | 'mu' | 'solver' | 'backtest' | 'execution'
+type TabId = 'universe' | 'risk' | 'mu' | 'solver' | 'backtest' | 'execution' | 'playground'
 
 const DEFAULT_TICKERS = [
   'QQQ', 'QLD', 'GLD', 'XLG',
-  'SCHD', 'EPD', 'MO', 'MPLX', 'MAIN', 'ARCC', 'HTGC', 'QQQI',
+  'SCHD', 'EPD', 'MO', 'MPLX', 'MAIN', 'ARCC', 'CSWC', 'QQQI',
   'SGOV', 'TLT',
 ]
 
 const NAV_ITEMS: { id: TabId; num: string; label: string; sub: string; icon: React.FC<any> }[] = [
   { id: 'universe', num: '1', label: '标的池 & 历史协方差', sub: '过滤 · 手动 ≤20 标的', icon: Layers },
   { id: 'risk', num: '2', label: '波动率与协方差去噪', sub: 'GARCH · Ledoit-Wolf · RMT', icon: Activity },
-  { id: 'mu', num: '3', label: '五源预期收益 μ', sub: '反推 · FCF · 机构 · LLM · 主观', icon: BarChart3 },
+  { id: 'mu', num: '3', label: '预期收益 μ 引擎', sub: '反推 · 估值 · 3.1准度审计', icon: BarChart3 },
   { id: 'solver', num: '4', label: '凯利 / 无杠杆求解器', sub: '有效前沿 · 权重与风险贡献', icon: Compass },
-  { id: 'backtest', num: '5', label: '无穿越历史回测', sub: 'Walk-Forward · 防未来函数', icon: LineChart },
+  { id: 'backtest', num: '5', label: '同策略历史回测', sub: '1→5 严格同源 · 无穿越', icon: LineChart },
   { id: 'execution', num: '6', label: '一键实盘执行', sub: 'IBKR · Alpaca · 模拟盘', icon: Send },
 ]
 
@@ -57,38 +72,52 @@ export default function App() {
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null)
   const [rfRate, setRfRate] = useState<number>(0.045)
   const [globalError, setGlobalError] = useState<string | null>(null)
+  const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [showKeyModal, setShowKeyModal] = useState(false)
 
-  // Shared Pipeline State
+  // Strategy Manager State (Single Active Strategy drives Tabs 1 -> 5!)
+  const [strategies, setStrategies] = useState<StrategyItem[]>([])
+  const [activeStrategyId, setActiveStrategyId] = useState<string>('strat_unified_core')
+  const [showSaveAsModal, setShowSaveAsModal] = useState(false)
+  const [newStratName, setNewStratName] = useState('')
+  const [newStratDesc, setNewStratDesc] = useState('')
+
+  // Unified Single-Strategy Config (Tabs 1 -> 5)
   const [tickers, setTickers] = useState<string[]>(DEFAULT_TICKERS)
   const [lookbackYears, setLookbackYears] = useState<number>(5)
 
-  // Risk Model State (Module 3)
+  // Risk Model State (Module 2)
   const [volModel, setVolModel] = useState<string>('blend_conservative')
   const [covModel, setCovModel] = useState<string>('weighted_blend_lw')
   const [wShort, setWShort] = useState<number>(0.35)
   const [wLong, setWLong] = useState<number>(0.55)
   const [wCrisis, setWCrisis] = useState<number>(0.10)
 
-  // Expected Return State (Module 4)
+  // Expected Return State (Module 3 - default 100% causal 4.1 so Tabs 1->5 are 100% aligned)
   const [sourceWeights, setSourceWeights] = useState<SourceWeights>({
-    reverse_implied: 0.30,
-    fcf_valuation: 0.25,
-    analyst_consensus: 0.20,
-    llm_news: 0.15,
-    subjective: 0.10,
+    ols_trend: 0.0,
+    reverse_implied: 1.0,
+    fcf_valuation: 0.0,
+    analyst_consensus: 0.0,
+    llm_news: 0.0,
+    subjective: 0.0,
   })
   const [aggregationMode, setAggregationMode] = useState<'weighted_avg' | 'black_litterman'>('weighted_avg')
   const [priorMode, setPriorMode] = useState<'risk_parity' | 'market_cap'>('risk_parity')
   const [deductSbc, setDeductSbc] = useState<boolean>(true)
+  const [valuationMetric, setValuationMetric] = useState<ValuationMetric>('blend')
+  const [useLive42Snapshot, setUseLive42Snapshot] = useState<boolean>(false)
   const [subjectiveTargets, setSubjectiveTargets] = useState<Record<string, string>>({})
+  const [muSubTab, setMuSubTab] = useState<'engine' | 'audit'>('engine')
+  const [muAuditYears, setMuAuditYears] = useState<number>(10)
+  const [muExcludeLeveraged, setMuExcludeLeveraged] = useState<boolean>(true)
 
   // Optional custom API keys (stored only in browser session memory)
   const [geminiKey, setGeminiKey] = useState<string>('')
   const [openaiKey, setOpenaiKey] = useState<string>('')
   const [finnhubKey, setFinnhubKey] = useState<string>('')
 
-  // Optimizer & Constraint Guardrails State (Module 2)
+  // Optimizer & Constraint Guardrails State (Module 4)
   const [solverMode, setSolverMode] = useState<string>('unlevered')
   const [unleveredGamma, setUnleveredGamma] = useState<number>(2.0)
   const [maxWeight, setMaxWeight] = useState<number>(0.35)
@@ -97,14 +126,13 @@ export default function App() {
   const [minAssets, setMinAssets] = useState<number>(5)
   const [minSectors, setMinSectors] = useState<number>(4)
   const [minActiveWeight, setMinActiveWeight] = useState<number>(0.02)
-  const [allowCash, setAllowCash] = useState<boolean>(true)
+  const [allowCash, setAllowCash] = useState<boolean>(false)
   const [allowShort, setAllowShort] = useState<boolean>(false)
   const [maxLeverage, setMaxLeverage] = useState<number>(2.0)
 
-  // Backtest State (Module 5)
-  const [btYears, setBtYears] = useState<number>(5)
+  // Backtest Execution Parameters (Module 5 - strictly inherits Modules 1->4)
+  const [btYears, setBtYears] = useState<number>(10)
   const [rebalanceFreq, setRebalanceFreq] = useState<string>('Q')
-  const [pitMuMode, setPitMuMode] = useState<string>('reverse_implied_pit')
   const [costBps, setCostBps] = useState<number>(5)
   const [bandThreshold, setBandThreshold] = useState<number>(0.04)
   const [enableCrashGuard, setEnableCrashGuard] = useState<boolean>(false)
@@ -114,11 +142,149 @@ export default function App() {
   const [overview, setOverview] = useState<UniverseOverviewResponse | null>(null)
   const [riskData, setRiskData] = useState<RiskModelResponse | null>(null)
   const [erData, setErData] = useState<ExpectedReturnsResponse | null>(null)
+  const [muAuditData, setMuAuditData] = useState<MuAccuracyAuditResponse | null>(null)
   const [optData, setOptData] = useState<OptimizeResponse | null>(null)
   const [btData, setBtData] = useState<BacktestResponse | null>(null)
 
   const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({})
   const setLoading = (k: string, v: boolean) => setLoadingMap((m) => ({ ...m, [k]: v }))
+
+  const flashToast = (msg: string) => {
+    setToastMsg(msg)
+    setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 2600)
+  }
+
+  const currentConfig: StrategyConfig = useMemo(
+    () => ({
+      tickers,
+      lookback_years: lookbackYears,
+      vol_model: volModel,
+      cov_model: covModel,
+      w_short: wShort,
+      w_long: wLong,
+      w_crisis: wCrisis,
+      source_weights: sourceWeights,
+      aggregation_mode: aggregationMode,
+      prior_mode: priorMode,
+      deduct_sbc: deductSbc,
+      valuation_metric: valuationMetric,
+      use_live_42_snapshot: useLive42Snapshot,
+      subjective_targets: subjectiveTargets,
+      solver_mode: solverMode,
+      unlevered_gamma: unleveredGamma,
+      max_weight: maxWeight,
+      max_single_stock_weight: maxSingleStockWeight,
+      max_sector_weight: maxSectorWeight,
+      min_assets: minAssets,
+      min_sectors: minSectors,
+      min_active_weight: minActiveWeight,
+      allow_cash: allowCash,
+      allow_short: allowShort,
+      max_leverage: maxLeverage,
+      bt_years: btYears,
+      rebalance_freq: rebalanceFreq,
+      cost_bps: costBps,
+      band_threshold: bandThreshold,
+      enable_crash_guard: enableCrashGuard,
+      crash_guard_vol_cap: crashGuardVolCap,
+    }),
+    [
+      tickers,
+      lookbackYears,
+      volModel,
+      covModel,
+      wShort,
+      wLong,
+      wCrisis,
+      sourceWeights,
+      aggregationMode,
+      priorMode,
+      deductSbc,
+      valuationMetric,
+      useLive42Snapshot,
+      subjectiveTargets,
+      solverMode,
+      unleveredGamma,
+      maxWeight,
+      maxSingleStockWeight,
+      maxSectorWeight,
+      minAssets,
+      minSectors,
+      minActiveWeight,
+      allowCash,
+      allowShort,
+      maxLeverage,
+      btYears,
+      rebalanceFreq,
+      costBps,
+      bandThreshold,
+      enableCrashGuard,
+      crashGuardVolCap,
+    ]
+  )
+
+  const activeStrategy = useMemo(
+    () => strategies.find((s) => s.id === activeStrategyId) ?? strategies[0] ?? null,
+    [strategies, activeStrategyId]
+  )
+
+  const isDirty = useMemo(() => {
+    if (!activeStrategy) return false
+    const a = {
+      ...activeStrategy.config,
+      valuation_metric: activeStrategy.config.valuation_metric ?? 'blend',
+      risk_aversion: undefined,
+    }
+    const b = { ...currentConfig, risk_aversion: undefined }
+    return JSON.stringify(a) !== JSON.stringify(b)
+  }, [activeStrategy, currentConfig])
+
+  const applyStrategyConfig = useCallback((cfg: StrategyConfig) => {
+    setTickers(cfg.tickers?.length ? cfg.tickers : DEFAULT_TICKERS)
+    setLookbackYears(cfg.lookback_years ?? 5)
+    setVolModel(cfg.vol_model ?? 'blend_conservative')
+    setCovModel(cfg.cov_model ?? 'weighted_blend_lw')
+    setWShort(cfg.w_short ?? 0.35)
+    setWLong(cfg.w_long ?? 0.55)
+    setWCrisis(cfg.w_crisis ?? 0.10)
+    setSourceWeights({
+      ols_trend: cfg.source_weights?.ols_trend ?? 0.0,
+      reverse_implied: cfg.source_weights?.reverse_implied ?? 1.0,
+      fcf_valuation: cfg.source_weights?.fcf_valuation ?? 0.0,
+      analyst_consensus: cfg.source_weights?.analyst_consensus ?? 0.0,
+      llm_news: cfg.source_weights?.llm_news ?? 0.0,
+      subjective: cfg.source_weights?.subjective ?? 0.0,
+    })
+    setAggregationMode(cfg.aggregation_mode ?? 'weighted_avg')
+    setPriorMode(cfg.prior_mode ?? 'risk_parity')
+    setDeductSbc(cfg.deduct_sbc ?? true)
+    setValuationMetric(cfg.valuation_metric ?? 'blend')
+    setUseLive42Snapshot(cfg.use_live_42_snapshot ?? false)
+    setSubjectiveTargets(cfg.subjective_targets ?? {})
+    setSolverMode(cfg.solver_mode ?? 'unlevered')
+    setUnleveredGamma(cfg.unlevered_gamma ?? 2.0)
+    setMaxWeight(cfg.max_weight ?? 0.35)
+    setMaxSingleStockWeight(cfg.max_single_stock_weight ?? 0.15)
+    setMaxSectorWeight(cfg.max_sector_weight ?? 0.45)
+    setMinAssets(cfg.min_assets ?? 5)
+    setMinSectors(cfg.min_sectors ?? 4)
+    setMinActiveWeight(cfg.min_active_weight ?? 0.02)
+    setAllowCash(cfg.allow_cash ?? false)
+    setAllowShort(cfg.allow_short ?? false)
+    setMaxLeverage(cfg.max_leverage ?? 2.0)
+    setBtYears(cfg.bt_years ?? 10)
+    setRebalanceFreq(cfg.rebalance_freq ?? 'Q')
+    setCostBps(cfg.cost_bps ?? 5)
+    setBandThreshold(cfg.band_threshold ?? 0.04)
+    setEnableCrashGuard(cfg.enable_crash_guard ?? false)
+    setCrashGuardVolCap(cfg.crash_guard_vol_cap ?? 0.20)
+    // Clear cached views so switched strategy re-runs cleanly
+    setRiskData(null)
+    setErData(null)
+    setMuAuditData(null)
+    setOptData(null)
+    setBtData(null)
+  }, [])
 
   const parsedSubjective = useCallback(() => {
     const out: Record<string, number | null> = {}
@@ -129,13 +295,88 @@ export default function App() {
     return out
   }, [subjectiveTargets])
 
-  // Initial bootstrap: catalog & health
+  // Initial bootstrap: catalog, health, and saved Strategy Store
   useEffect(() => {
     fetchCatalog().then(setCatalog).catch((e) => setGlobalError(e.message))
     fetchHealth()
       .then((h) => setRfRate(h.risk_free_rate))
       .catch(() => {})
-  }, [])
+    fetchStrategies()
+      .then((store) => {
+        setStrategies(store.strategies)
+        const target = store.strategies.find((s) => s.id === store.active_id) ?? store.strategies[0]
+        if (target) {
+          setActiveStrategyId(target.id)
+          applyStrategyConfig(target.config)
+        }
+      })
+      .catch(() => {})
+  }, [applyStrategyConfig])
+
+  const handleSwitchStrategy = async (id: string) => {
+    const found = strategies.find((s) => s.id === id)
+    if (!found) return
+    setActiveStrategyId(id)
+    applyStrategyConfig(found.config)
+    try {
+      await activateStrategy(id)
+      flashToast(`已切换至策略：${found.name}`)
+    } catch (e: any) {
+      setGlobalError(e.message)
+    }
+  }
+
+  const handleSaveCurrentStrategy = async () => {
+    if (!activeStrategy) return
+    try {
+      const res = await saveStrategy({
+        id: activeStrategy.id,
+        name: activeStrategy.name,
+        description: activeStrategy.description,
+        config: currentConfig,
+      })
+      setStrategies(res.store.strategies)
+      flashToast(`已保存策略修改：${res.strategy.name}`)
+    } catch (e: any) {
+      setGlobalError(e.message)
+    }
+  }
+
+  const handleSaveAsNewStrategy = async () => {
+    const clean = newStratName.trim()
+    if (!clean) return
+    try {
+      const res = await saveStrategy({
+        name: clean,
+        description: newStratDesc.trim() || '自定义 1→5 统一策略',
+        config: currentConfig,
+      })
+      setStrategies(res.store.strategies)
+      setActiveStrategyId(res.strategy.id)
+      setShowSaveAsModal(false)
+      setNewStratName('')
+      setNewStratDesc('')
+      flashToast(`已新建策略：${res.strategy.name}`)
+    } catch (e: any) {
+      setGlobalError(e.message)
+    }
+  }
+
+  const handleDeleteCurrentStrategy = async () => {
+    if (!activeStrategy || strategies.length <= 1) return
+    try {
+      const store = await deleteStrategy(activeStrategy.id)
+      setStrategies(store.strategies)
+      const next = store.strategies.find((s) => s.id === store.active_id) ?? store.strategies[0]
+      if (next) {
+        setActiveStrategyId(next.id)
+        applyStrategyConfig(next.config)
+      }
+      flashToast('已删除策略')
+    } catch (e: any) {
+      setGlobalError(e.message)
+    }
+  }
 
   const loadOverview = useCallback(async () => {
     setLoading('universe', true)
@@ -189,6 +430,8 @@ export default function App() {
           aggregation_mode: aggregationMode,
           prior_mode: priorMode,
           deduct_sbc: deductSbc,
+          valuation_metric: valuationMetric,
+          use_live_42_snapshot: useLive42Snapshot,
           subjective_targets: parsedSubjective(),
           run_llm: runLlm,
           force_refresh_llm: forceRefreshLlm,
@@ -215,12 +458,55 @@ export default function App() {
       aggregationMode,
       priorMode,
       deductSbc,
+      valuationMetric,
+      useLive42Snapshot,
       parsedSubjective,
       geminiKey,
       openaiKey,
       finnhubKey,
     ]
   )
+
+  const loadMuAudit = useCallback(async () => {
+    setLoading('mu_audit', true)
+    setGlobalError(null)
+    try {
+      const res = await fetchMuAccuracyAudit({
+        tickers,
+        audit_years: muAuditYears,
+        lookback_years: lookbackYears,
+        vol_model: volModel,
+        cov_model: covModel,
+        w_short: wShort,
+        w_long: wLong,
+        w_crisis: wCrisis,
+        source_weights: sourceWeights,
+        prior_mode: priorMode,
+        deduct_sbc: deductSbc,
+        valuation_metric: valuationMetric,
+        exclude_leveraged: muExcludeLeveraged,
+      })
+      setMuAuditData(res)
+    } catch (e: any) {
+      setGlobalError(e.message)
+    } finally {
+      setLoading('mu_audit', false)
+    }
+  }, [
+    tickers,
+    muAuditYears,
+    lookbackYears,
+    volModel,
+    covModel,
+    wShort,
+    wLong,
+    wCrisis,
+    sourceWeights,
+    priorMode,
+    deductSbc,
+    valuationMetric,
+    muExcludeLeveraged,
+  ])
 
   const loadOptimize = useCallback(async () => {
     setLoading('solver', true)
@@ -243,6 +529,8 @@ export default function App() {
         aggregation_mode: aggregationMode,
         prior_mode: priorMode,
         deduct_sbc: deductSbc,
+        valuation_metric: valuationMetric,
+        use_live_42_snapshot: useLive42Snapshot,
         subjective_targets: parsedSubjective(),
         solver_mode: solverMode,
         unlevered_gamma: unleveredGamma,
@@ -275,6 +563,8 @@ export default function App() {
     aggregationMode,
     priorMode,
     deductSbc,
+    valuationMetric,
+    useLive42Snapshot,
     parsedSubjective,
     solverMode,
     unleveredGamma,
@@ -297,13 +587,19 @@ export default function App() {
       const res = await runBacktest({
         tickers,
         years: btYears,
+        lookback_years: lookbackYears,
+        estimation_window: Math.min(Math.max(lookbackYears, 1), 5) * 252,
         rebalance_freq: rebalanceFreq,
         vol_model: volModel,
         cov_model: covModel,
         w_short: wShort,
         w_long: wLong,
         w_crisis: wCrisis,
-        pit_mu_mode: pitMuMode,
+        source_weights: sourceWeights,
+        prior_mode: priorMode,
+        deduct_sbc: deductSbc,
+        valuation_metric: valuationMetric,
+        use_live_42_snapshot: useLive42Snapshot,
         solver_mode: solverMode,
         unlevered_gamma: unleveredGamma,
         max_weight: maxWeight,
@@ -329,13 +625,18 @@ export default function App() {
   }, [
     tickers,
     btYears,
+    lookbackYears,
     rebalanceFreq,
     volModel,
     covModel,
     wShort,
     wLong,
     wCrisis,
-    pitMuMode,
+    sourceWeights,
+    priorMode,
+    deductSbc,
+    valuationMetric,
+    useLive42Snapshot,
     solverMode,
     unleveredGamma,
     maxWeight,
@@ -356,26 +657,67 @@ export default function App() {
   // Auto-load Overview when tickers or lookback changes
   useEffect(() => {
     loadOverview()
-    // Clear stale downstream results tied to old universe
     setRiskData(null)
     setErData(null)
+    setMuAuditData(null)
     setOptData(null)
     setBtData(null)
   }, [tickers, lookbackYears])
 
-  // Lazy-load each module on first visit to that tab
+  // Invalidate downstream Step 4 & Step 5 whenever Step 2 or Step 3 parameters change
+  useEffect(() => {
+    setErData(null)
+    setMuAuditData(null)
+    setOptData(null)
+    setBtData(null)
+  }, [volModel, covModel, wShort, wLong, wCrisis, sourceWeights, aggregationMode, priorMode, deductSbc, valuationMetric, useLive42Snapshot])
+
+  // Auto-refresh Tab 3 immediately when user switches discrete C valuation metric (P/FCF <-> P/E <-> Blend)
+  const prevValMetricRef = useRef<ValuationMetric>(valuationMetric)
+  useEffect(() => {
+    if (prevValMetricRef.current === valuationMetric) return
+    prevValMetricRef.current = valuationMetric
+    if (activeTab === 'mu') {
+      if (muSubTab === 'engine' && !loadingMap.mu) loadExpectedReturns(false, false)
+      if (muSubTab === 'audit' && !loadingMap.mu_audit) loadMuAudit()
+    }
+  }, [valuationMetric, activeTab, muSubTab])
+
+  // Lazy-load each module on first visit to that tab (also ensure optData loads alongside backtest for side-by-side verification)
   useEffect(() => {
     if (activeTab === 'risk' && !riskData && !loadingMap.risk) loadRisk()
-    if (activeTab === 'mu' && !erData && !loadingMap.mu) loadExpectedReturns(false, false)
+    if (activeTab === 'mu') {
+      if (muSubTab === 'engine' && !erData && !loadingMap.mu) loadExpectedReturns(false, false)
+      if (muSubTab === 'audit' && !muAuditData && !loadingMap.mu_audit) loadMuAudit()
+    }
     if (activeTab === 'solver' && !optData && !loadingMap.solver) loadOptimize()
-    if (activeTab === 'backtest' && !btData && !loadingMap.backtest) loadBacktest()
+    if (activeTab === 'backtest') {
+      if (!btData && !loadingMap.backtest) loadBacktest()
+      if (!optData && !loadingMap.solver) loadOptimize()
+    }
     if (activeTab === 'execution' && !optData && !loadingMap.solver) loadOptimize()
-  }, [activeTab])
+  }, [activeTab, muSubTab])
 
-  // Instant re-solve when user switches solver mode or constraints while on solver tab
+  // Re-run 3.1 audit automatically if audit years / leveraged toggle changes while viewing 3.1
   useEffect(() => {
-    if (activeTab === 'solver' && optData) {
-      loadOptimize()
+    if (activeTab === 'mu' && muSubTab === 'audit' && !loadingMap.mu_audit) {
+      loadMuAudit()
+    } else {
+      setMuAuditData(null)
+    }
+  }, [muAuditYears, muExcludeLeveraged])
+
+  // Keep Tab 4 and Tab 5 synchronized when solver/cash/constraints change
+  useEffect(() => {
+    if (activeTab === 'backtest') {
+      if (btData && !loadingMap.backtest) loadBacktest()
+      if (optData && !loadingMap.solver) loadOptimize()
+    } else if (activeTab === 'solver') {
+      if (optData) loadOptimize()
+      setBtData(null)
+    } else {
+      setOptData(null)
+      setBtData(null)
     }
   }, [
     solverMode,
@@ -394,10 +736,69 @@ export default function App() {
   return (
     <div className="min-h-screen flex bg-canvas text-ink">
       {/* Left Navigation Rail */}
-      <aside className="w-60 shrink-0 bg-surface border-r border-slate-200 flex flex-col sticky top-0 h-screen">
-        <div className="px-5 py-4 border-b border-slate-200">
+      <aside className="w-64 shrink-0 bg-surface border-r border-slate-200 flex flex-col sticky top-0 h-screen">
+        <div className="px-4 py-3.5 border-b border-slate-200">
           <div className="text-sm font-bold tracking-tight text-ink">Quant Research</div>
           <div className="text-xs text-muted mt-0.5">轨道 1 · 量化财富管理工作台</div>
+        </div>
+
+        {/* Strategy Manager Card (1->5 Single Unified Strategy Switcher) */}
+        <div className="p-3 border-b border-slate-200 bg-canvas/60 space-y-2 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Briefcase className="w-3.5 h-3.5 text-brand" />
+              策略管理 (1→5同源)
+            </span>
+            {isDirty && (
+              <span className="text-[10px] font-medium text-kelly">● 未保存</span>
+            )}
+          </div>
+          <select
+            value={activeStrategyId}
+            onChange={(e) => handleSwitchStrategy(e.target.value)}
+            className="w-full rounded border border-slate-300 bg-surface px-2 py-1.5 text-xs font-medium text-ink truncate"
+          >
+            {strategies.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          <div className="grid grid-cols-3 gap-1">
+            <button
+              type="button"
+              onClick={handleSaveCurrentStrategy}
+              disabled={!activeStrategy || !isDirty}
+              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded border border-slate-200 bg-surface text-[11px] text-ink hover:border-brand hover:text-brand disabled:opacity-40"
+              title="保存当前 1→5 修改到该策略"
+            >
+              <Save className="w-3 h-3" />
+              保存
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNewStratName(activeStrategy ? `${activeStrategy.name} (副本)` : '新策略')
+                setNewStratDesc('')
+                setShowSaveAsModal(true)
+              }}
+              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded border border-slate-200 bg-surface text-[11px] text-ink hover:border-brand hover:text-brand"
+              title="将当前 1→5 参数另存为新策略"
+            >
+              <CopyPlus className="w-3 h-3" />
+              另存
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteCurrentStrategy}
+              disabled={strategies.length <= 1}
+              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded border border-slate-200 bg-surface text-[11px] text-muted hover:border-down hover:text-down disabled:opacity-35"
+              title="删除当前策略"
+            >
+              <Trash2 className="w-3 h-3" />
+              删除
+            </button>
+          </div>
         </div>
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
@@ -425,6 +826,33 @@ export default function App() {
               </button>
             )
           })}
+
+          <div className="pt-3 mt-3 border-t border-slate-200/90">
+            <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
+              独立研究沙盒
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('playground')}
+              className={`w-full text-left px-3 py-2.5 rounded-md transition flex items-start gap-2.5 ${
+                activeTab === 'playground'
+                  ? 'bg-violet-50 text-violet-700 border border-violet-200/90'
+                  : 'text-slate-700 hover:bg-violet-50/40 border border-transparent'
+              }`}
+            >
+              <FlaskConical
+                className={`w-4 h-4 mt-0.5 shrink-0 ${
+                  activeTab === 'playground' ? 'text-violet-700' : 'text-violet-400'
+                }`}
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">Playground 单标的研究</div>
+                <div className="text-[11px] text-muted truncate mt-0.5">
+                  PE/PFCF 分位 · 趋势通道 · 沙盒
+                </div>
+              </div>
+            </button>
+          </div>
         </nav>
 
         <div className="p-3 border-t border-slate-200 space-y-2 text-xs">
@@ -438,8 +866,10 @@ export default function App() {
               <span className="num font-semibold text-up">{fmtPct(rfRate)}</span>
             </div>
             <div className="flex justify-between text-[11px]">
-              <span className="text-muted">当前求解模式</span>
-              <span className="font-medium text-brand">{solverMode}</span>
+              <span className="text-muted">仓位约束</span>
+              <span className="font-medium text-brand">
+                {solverMode === 'unlevered' ? (allowCash ? '允许现金' : '强制满仓') : solverMode}
+              </span>
             </div>
           </div>
 
@@ -458,22 +888,49 @@ export default function App() {
       <main className="flex-1 min-w-0 flex flex-col">
         {/* Top Context Header */}
         <header className="sticky top-0 z-10 bg-surface/95 backdrop-blur border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-muted overflow-x-auto">
-            <span className="font-medium text-ink shrink-0">Active Universe:</span>
-            <span className="num text-slate-700 truncate max-w-[520px]">{tickers.join(' · ')}</span>
-          </div>
-          <div className="flex items-center gap-3 text-xs text-muted num">
-            <span>回看: {lookbackYears}Y</span>
-            <span>风险: {covModel}</span>
-            {optData && (
-              <span className="px-2 py-0.5 rounded bg-amber-50 text-kelly border border-amber-200 font-semibold">
-                组合复利 g = {fmtPct(optData.summary.log_growth_g)}
-              </span>
-            )}
-          </div>
+          {activeTab === 'playground' ? (
+            <>
+              <div className="flex items-center gap-2 text-xs text-muted">
+                <span className="px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 font-semibold">
+                  独立 Playground 沙盒
+                </span>
+                <span>单标的估值百分位 + 趋势波动通道 + 择时实验（完全独立，不修改 1→6 组合策略）</span>
+              </div>
+              <div className="text-xs text-muted num">FRED 无风险利率: {fmtPct(rfRate)}</div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 text-xs text-muted overflow-x-auto">
+                {activeStrategy && (
+                  <span className="px-2 py-0.5 rounded bg-blue-50 text-brand border border-blue-200 font-semibold shrink-0">
+                    {activeStrategy.name}
+                  </span>
+                )}
+                <span className="num text-slate-700 truncate max-w-[440px]">{tickers.join(' · ')}</span>
+              </div>
+              <div className="flex items-center gap-3 text-xs text-muted num">
+                <span>窗口: {lookbackYears}Y</span>
+                <span>风险: {covModel}</span>
+                {optData && (
+                  <span className="px-2 py-0.5 rounded bg-amber-50 text-kelly border border-amber-200 font-semibold">
+                    组合复利 g = {fmtPct(optData.summary.log_growth_g)}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
         </header>
 
         <div className="p-6 max-w-[1440px] w-full mx-auto space-y-4">
+          {toastMsg && (
+            <div className="px-4 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-up flex items-center justify-between">
+              <span>{toastMsg}</span>
+              <button type="button" onClick={() => setToastMsg(null)}>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {globalError && (
             <div className="px-4 py-2.5 rounded-lg border border-rose-200 bg-rose-50 text-xs text-down flex items-center justify-between">
               <span>{globalError}</span>
@@ -517,6 +974,15 @@ export default function App() {
           {activeTab === 'mu' && (
             <ExpectedReturnsView
               erData={erData}
+              muSubTab={muSubTab}
+              setMuSubTab={setMuSubTab}
+              muAuditData={muAuditData}
+              muAuditYears={muAuditYears}
+              setMuAuditYears={setMuAuditYears}
+              muExcludeLeveraged={muExcludeLeveraged}
+              setMuExcludeLeveraged={setMuExcludeLeveraged}
+              muAuditLoading={!!loadingMap.mu_audit}
+              onRunMuAudit={loadMuAudit}
               sourceWeights={sourceWeights}
               setSourceWeights={setSourceWeights}
               aggregationMode={aggregationMode}
@@ -525,6 +991,10 @@ export default function App() {
               setPriorMode={setPriorMode}
               deductSbc={deductSbc}
               setDeductSbc={setDeductSbc}
+              valuationMetric={valuationMetric}
+              setValuationMetric={setValuationMetric}
+              useLive42Snapshot={useLive42Snapshot}
+              setUseLive42Snapshot={setUseLive42Snapshot}
               subjectiveTargets={subjectiveTargets}
               setSubjectiveTargets={setSubjectiveTargets}
               loading={!!loadingMap.mu}
@@ -570,12 +1040,11 @@ export default function App() {
 
           {activeTab === 'backtest' && (
             <BacktestView
+              strategyName={activeStrategy?.name ?? '当前策略'}
               btYears={btYears}
               setBtYears={setBtYears}
               rebalanceFreq={rebalanceFreq}
               setRebalanceFreq={setRebalanceFreq}
-              pitMuMode={pitMuMode}
-              setPitMuMode={setPitMuMode}
               costBps={costBps}
               setCostBps={setCostBps}
               bandThreshold={bandThreshold}
@@ -584,10 +1053,17 @@ export default function App() {
               setEnableCrashGuard={setEnableCrashGuard}
               crashGuardVolCap={crashGuardVolCap}
               setCrashGuardVolCap={setCrashGuardVolCap}
+              allowCash={allowCash}
+              setAllowCash={setAllowCash}
+              sourceWeights={sourceWeights}
+              priorMode={priorMode}
+              useLive42Snapshot={useLive42Snapshot}
               solverMode={solverMode}
               volModel={volModel}
               covModel={covModel}
-              constraintSummary={`个股≤${maxSingleStockWeight >= 0.999 ? '不限' : Math.round(maxSingleStockWeight * 100) + '%'} · 同行业≤${maxSectorWeight >= 0.999 ? '不限' : Math.round(maxSectorWeight * 100) + '%'} · ≥${minAssets}标的 · ≥${minSectors}行业`}
+              lookbackYears={lookbackYears}
+              optData={optData}
+              constraintSummary={`${solverMode === 'unlevered' ? (allowCash ? '允许留现金' : '强制满仓(0%现金)') + ' · ' : ''}个股≤${maxSingleStockWeight >= 0.999 ? '不限' : Math.round(maxSingleStockWeight * 100) + '%'} · 同行业≤${maxSectorWeight >= 0.999 ? '不限' : Math.round(maxSectorWeight * 100) + '%'} · ≥${minAssets}标的 · ≥${minSectors}行业`}
               btData={btData}
               loading={!!loadingMap.backtest}
               onRun={loadBacktest}
@@ -603,8 +1079,66 @@ export default function App() {
               }}
             />
           )}
+
+          {activeTab === 'playground' && <PlaygroundView universeTickers={tickers} />}
         </div>
       </main>
+
+      {/* Save As New Strategy Modal */}
+      {showSaveAsModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-surface border border-slate-200 rounded-lg max-w-md w-full p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-ink">另存为新策略</h3>
+              <button type="button" onClick={() => setShowSaveAsModal(false)}>
+                <X className="w-4 h-4 text-muted" />
+              </button>
+            </div>
+            <p className="text-xs text-muted leading-relaxed">
+              将当前第 1→5 页的完整参数（标的池、风险模型、μ 权重、求解器与约束、回测规则）打包保存为独立策略，随时一键切换。
+            </p>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-muted mb-1">策略名称 *</label>
+                <input
+                  type="text"
+                  value={newStratName}
+                  onChange={(e) => setNewStratName(e.target.value)}
+                  placeholder="例如：满仓科技红利均衡"
+                  className="w-full rounded border border-slate-300 px-3 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-muted mb-1">策略说明（可选）</label>
+                <input
+                  type="text"
+                  value={newStratDesc}
+                  onChange={(e) => setNewStratDesc(e.target.value)}
+                  placeholder="记录核心思路或适用行情"
+                  className="w-full rounded border border-slate-300 px-3 py-1.5"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSaveAsModal(false)}
+                className="px-3 py-1.5 text-xs rounded border border-slate-200 text-muted hover:text-ink"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveAsNewStrategy}
+                disabled={!newStratName.trim()}
+                className="px-4 py-1.5 text-xs font-medium rounded bg-brand text-white hover:bg-blue-800 disabled:opacity-40"
+              >
+                保存策略
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Optional API Key Modal */}
       {showKeyModal && (

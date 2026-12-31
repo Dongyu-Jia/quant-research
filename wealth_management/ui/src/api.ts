@@ -3,10 +3,17 @@ import type {
   BacktestResponse,
   CatalogResponse,
   ExpectedReturnsResponse,
+  MuAccuracyAuditResponse,
   OptimizeResponse,
+  PlaygroundAnalyzeResponse,
   RebalancePlanResponse,
   RiskModelResponse,
+  StrategyConfig,
+  StrategyItem,
+  StrategyStoreResponse,
+  TickerValuationHistoryResponse,
   UniverseOverviewResponse,
+  ValuationMetric,
 } from './types'
 
 async function postJSON<T>(url: string, body: unknown): Promise<T> {
@@ -63,11 +70,69 @@ export const fetchRiskModel = (payload: Record<string, unknown>) =>
 export const fetchExpectedReturns = (payload: Record<string, unknown>) =>
   postJSON<ExpectedReturnsResponse>('/api/expected-returns', payload)
 
+export const fetchMuAccuracyAudit = (payload: Record<string, unknown>) =>
+  postJSON<MuAccuracyAuditResponse>('/api/expected-returns/audit', payload)
+
+export async function fetchTickerValuationHistory(
+  ticker: string,
+  years = 10,
+  deductSbc = true,
+  valuationMetric: ValuationMetric = 'fcf'
+): Promise<TickerValuationHistoryResponse> {
+  const qs = new URLSearchParams({
+    years: String(years),
+    deduct_sbc: String(deductSbc),
+    valuation_metric: valuationMetric,
+  })
+  const res = await fetch(`/api/expected-returns/history/${encodeURIComponent(ticker)}?${qs.toString()}`)
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`
+    try {
+      const err = await res.json()
+      msg = err.detail || msg
+    } catch {}
+    throw new Error(msg)
+  }
+  return res.json()
+}
+
 export const fetchOptimize = (payload: Record<string, unknown>) =>
   postJSON<OptimizeResponse>('/api/optimize', payload)
 
 export const runBacktest = (payload: Record<string, unknown>) =>
   postJSON<BacktestResponse>('/api/backtest', payload)
+
+export const fetchPlaygroundAnalysis = (payload: Record<string, unknown>) =>
+  postJSON<PlaygroundAnalyzeResponse>('/api/playground/analyze', payload)
+
+export async function fetchStrategies(): Promise<StrategyStoreResponse> {
+  const res = await fetch('/api/strategies')
+  if (!res.ok) throw new Error(`Strategies load failed: ${res.status}`)
+  return res.json()
+}
+
+export const saveStrategy = (payload: {
+  id?: string | null
+  name: string
+  description?: string
+  config: StrategyConfig
+}) => postJSON<{ strategy: StrategyItem; store: StrategyStoreResponse }>('/api/strategies', payload)
+
+export const activateStrategy = (id: string) =>
+  postJSON<StrategyStoreResponse>('/api/strategies/activate', { id })
+
+export async function deleteStrategy(id: string): Promise<StrategyStoreResponse> {
+  const res = await fetch(`/api/strategies/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`
+    try {
+      const err = await res.json()
+      msg = err.detail || msg
+    } catch {}
+    throw new Error(msg)
+  }
+  return res.json()
+}
 
 export const fetchBrokerAccount = (payload: Record<string, unknown>) =>
   postJSON<AccountSnapshot>('/api/execution/account', payload)

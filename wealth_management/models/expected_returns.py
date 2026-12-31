@@ -26,13 +26,156 @@ from wealth_management.config import (
     OPENAI_API_KEY,
 )
 from wealth_management.data.news import fetch_ticker_news
+from wealth_management.models.valuation_pit import (
+    evaluate_pit_42_at_date,
+    load_pit_valuation_context,
+)
 
 LLM_CACHE_PATH = CACHE_DIR / "llm_news_predictions.json"
 
 
 # ---------------------------------------------------------------------------
+# 4.0 5-Year Price OLS Trend Extrapolation (Strictly Causal, Zero Look-Ahead)
+# ---------------------------------------------------------------------------
+
+def compute_causal_ols_trend_mu(
+    prices_df: pd.DataFrame | None,
+    tickers: list[str],
+    as_of_date: pd.Timestamp | None = None,
+    window_years: int = 5,
+    snapshots: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """
+    4.0 Direct 5-Year Ordinary Least Squares (OLS) price-trend extrapolation:
+        ln P(t) = a + b * t,   t in [0, T] (years, strictly <= as_of_date)
+    Extrapolates the fitted 5Y log-price OLS curve 1 year forward (t_now + 1.0):
+        P_pred_1y = exp(a + b * (t_now + 1.0))
+        mu_40     = P_pred_1y / P_now - 1.0
+
+    Shared identically by Tab 3/4, Tab 5 Backtest, and Module 3.1 Accuracy Audit.
+    Uses adjusted total-return close so dividends & splits are reflected accurately.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    if prices_df is None or prices_df.empty:
+        for sym in tickers:
+            out[sym] = {"available": False, "reason": "缺少 5 年历史价格数据", "mu": None}
+        return out
+
+    idx = pd.to_datetime(prices_df.index)
+    df = prices_df.copy()
+    df.index = idx
+    eval_dt = pd.Timestamp(as_of_date) if as_of_date is not None else df.index[-1]
+    start_dt = eval_dt - pd.Timedelta(days=int(window_years * 365.25))
+    win_df = df.loc[(df.index >= start_dt) & (df.index <= eval_dt)]
+
+    for sym in tickers:
+        if sym not in win_df.columns:
+            out[sym] = {"available": False, "reason": "缺少历史价格序列", "mu": None}
+            continue
+        s = win_df[sym].dropna()
+        s = s[s > 0]
+        if len(s) < 126:
+            out[sym] = {"available": False, "reason": f"有效价格不足 126 交易日（仅 {len(s)} 日）", "mu": None}
+            continue
+
+        t = (s.index - s.index[0]).days.values.astype(float) / 365.25
+        y = np.log(s.values.astype(float))
+        t_mean = float(np.mean(t))
+        y_mean = float(np.mean(y))
+        dt_arr = t - t_mean
+        denom = float(np.dot(dt_arr, dt_arr))
+        if denom <= 1e-12:
+            out[sym] = {"available": False, "reason": "时间跨度不足", "mu": None}
+            continue
+
+        dy_arr = y - y_mean
+        slope = float(np.dot(dt_arr, dy_arr) / denom)
+        intercept = float(y_mean - slope * t_mean)
+        y_hat = intercept + slope * t
+        ss_res = float(np.sum((y - y_hat) ** 2))
+        ss_tot = float(np.sum(dy_arr ** 2))
+        fit_r2 = float(max(0.0, 1.0 - ss_res / ss_tot)) if ss_tot > 1e-12 else 0.0
+
+        t_now = float(t[-1])
+        p_now = float(s.iloc[-1])
+        p_fit_now = float(np.exp(intercept + slope * t_now))
+        p_pred_1y = float(np.exp(intercept + slope * (t_now + 1.0)))
+
+        raw_mu = p_pred_1y / p_now - 1.0
+        mu_val = float(np.clip(raw_mu, -0.35, 0.65))
+        slope_ann = float(np.exp(slope) - 1.0)
+        dev_from_trend = float(p_now / p_fit_now - 1.0)
+
+        live_price = (snapshots or {}).get(sym, {}).get("price") or p_now
+        target_p = float(live_price * (1.0 + mu_val))
+        fit_today_display = float(live_price / (1.0 + dev_from_trend)) if (1.0 + dev_from_trend) > 1e-6 else float(live_price)
+
+        out[sym] = {
+            "available": True,
+            "method": "ols_5y_log_price",
+            "method_label": f"{window_years}年对数股价 OLS 外推 1Y",
+            "mu": round(mu_val, 5),
+            "raw_mu": round(float(raw_mu), 5),
+            "trend_slope_ann": round(slope_ann, 5),
+            "fit_r2": round(fit_r2, 4),
+            "deviation_from_trend": round(dev_from_trend, 4),
+            "fit_today_price": round(fit_today_display, 2),
+            "target_price": round(target_p, 2),
+            "n_days": int(len(s)),
+            "span_years": round(t_now, 2),
+            "note": f"过去 {t_now:.1f} 年 ({len(s)} 交易日) ln(P)=a+b·t 最小二乘外推 1 年 · 年化斜率 {slope_ann*100:+.1f}% · 拟合 R²={fit_r2:.2f} · 现价偏离趋势线 {dev_from_trend*100:+.1f}%",
+        }
+    return out
+
+
+# ---------------------------------------------------------------------------
 # 4.1 Formula-Implied Expected Return (Reverse Optimization / BL Equilibrium Prior)
 # ---------------------------------------------------------------------------
+
+def compute_causal_reverse_implied_pi(
+    cov_df: pd.DataFrame,
+    risk_free_rate: float,
+    risk_aversion: float = DEFAULT_RISK_AVERSION,
+    prior_mode: str = "risk_parity",  # 'risk_parity' | 'market_cap'
+    market_cap_map: dict[str, float] | None = None,
+    max_prior_erp: float = 0.12,
+) -> tuple[pd.Series, pd.Series, float]:
+    """
+    Single unified 4.1 Reverse Optimization formula shared identically by Tab 3/4,
+    Tab 5 Backtest, and Module 3.1 Accuracy Audit:
+        Pi = r_f + gamma_eff * Sigma @ w_prior
+    where `gamma_eff = min(risk_aversion, max_prior_erp / port_var)` caps extreme
+    panic-regime variance spikes (e.g., March 2020) without altering normal markets
+    (where port_vol <= 21.9% at gamma=2.5 keeps gamma_eff == risk_aversion).
+    """
+    tickers = list(cov_df.columns)
+    cov = cov_df.values.astype(float)
+    if prior_mode == "market_cap" and market_cap_map:
+        valid_caps = [
+            float(market_cap_map[s])
+            for s in tickers
+            if market_cap_map.get(s) and float(market_cap_map[s]) > 0
+        ]
+        med_cap = float(np.median(valid_caps)) if valid_caps else 50e9
+        caps = np.array([float(market_cap_map.get(s) or med_cap) for s in tickers], dtype=float)
+        w_prior = caps / np.sum(caps)
+    else:
+        vols = np.sqrt(np.maximum(np.diag(cov), 1e-10))
+        risky_mask = vols >= 0.03
+        inv_vol = np.where(risky_mask, 1.0 / vols, 0.0) if np.any(risky_mask) else (1.0 / vols)
+        w_prior = inv_vol / np.sum(inv_vol)
+
+    port_var = float(w_prior @ cov @ w_prior)
+    gamma_eff = min(float(risk_aversion), max_prior_erp / max(port_var, 1e-6))
+    raw_excess = gamma_eff * (cov @ w_prior)
+    clipped_excess = np.clip(raw_excess, -0.15, 0.45)
+    pi_vals = float(risk_free_rate) + clipped_excess
+    return (
+        pd.Series(pi_vals, index=tickers),
+        pd.Series(w_prior, index=tickers),
+        float(gamma_eff),
+    )
+
 
 def compute_reverse_implied_mu(
     cov_df: pd.DataFrame,
@@ -42,46 +185,23 @@ def compute_reverse_implied_mu(
     prior_mode: str = "risk_parity",  # 'risk_parity' | 'market_cap'
 ) -> dict[str, dict[str, Any]]:
     """
-    4.1 Reverse Optimization: Pi = r_f + gamma * Sigma @ w_prior
-    Uses PyPortfolioOpt `market_implied_prior_returns` when market_cap mode is chosen,
-    or inverse-volatility prior weights for cross-asset (ETF + Stock) universes.
+    4.1 Reverse Optimization: Pi = r_f + gamma_eff * Sigma @ w_prior
+    Uses the single unified causal formula shared with Backtest & Module 3.1 Audit.
     """
     tickers = list(cov_df.columns)
+    market_cap_map: dict[str, float] | None = None
     if prior_mode == "market_cap":
-        caps: dict[str, float] = {}
-        valid_caps = []
-        for sym in tickers:
-            snap = snapshots.get(sym, {})
-            mc = snap.get("market_cap") or snap.get("total_assets")
-            if mc and mc > 0:
-                caps[sym] = float(mc)
-                valid_caps.append(float(mc))
-        median_cap = float(np.median(valid_caps)) if valid_caps else 50e9
-        for sym in tickers:
-            caps.setdefault(sym, median_cap)
-        cap_series = pd.Series(caps, index=tickers)
-        prior_weights = cap_series / cap_series.sum()
-        # Leverage PyPortfolioOpt's Black-Litterman equilibrium prior function
-        pi = black_litterman.market_implied_prior_returns(
-            market_caps=cap_series,
-            risk_aversion=risk_aversion,
-            cov_matrix=cov_df,
-            risk_free_rate=risk_free_rate,
-        )
-    else:
-        # Cross-asset balanced prior: inverse volatility over RISKY assets only.
-        # Ultra-low-vol cash-equivalent ETFs (e.g. SGOV/BIL with vol < 3%) belong to the
-        # risk-free asset class and must not dominate 1/vol weights and crush risky asset premia.
-        vols = np.sqrt(np.maximum(np.diag(cov_df.values), 1e-10))
-        risky_mask = vols >= 0.03
-        if np.any(risky_mask):
-            inv_vol = np.where(risky_mask, 1.0 / vols, 0.0)
-        else:
-            inv_vol = 1.0 / vols
-        w_prior = inv_vol / inv_vol.sum()
-        prior_weights = pd.Series(w_prior, index=tickers)
-        pi_vals = risk_free_rate + risk_aversion * (cov_df.values @ w_prior)
-        pi = pd.Series(pi_vals, index=tickers)
+        market_cap_map = {
+            sym: float(snapshots.get(sym, {}).get("market_cap") or snapshots.get(sym, {}).get("total_assets") or 0.0)
+            for sym in tickers
+        }
+    pi, prior_weights, gamma_eff = compute_causal_reverse_implied_pi(
+        cov_df=cov_df,
+        risk_free_rate=risk_free_rate,
+        risk_aversion=risk_aversion,
+        prior_mode=prior_mode,
+        market_cap_map=market_cap_map,
+    )
 
     out: dict[str, dict[str, Any]] = {}
     for sym in tickers:
@@ -93,7 +213,7 @@ def compute_reverse_implied_mu(
             "target_price": round(target_p, 2) if target_p else None,
             "prior_weight": round(float(prior_weights.loc[sym]), 4),
             "prior_mode": prior_mode,
-            "risk_aversion": risk_aversion,
+            "risk_aversion": round(gamma_eff, 3),
             "available": True,
         }
     return out
@@ -160,6 +280,7 @@ def compute_fcf_scenario_mu(
     snapshots: dict[str, dict[str, Any]],
     deduct_sbc: bool = True,
     scenario_probs: tuple[float, float, float] = (0.25, 0.50, 0.25),  # (bull, base, bear)
+    valuation_metric: str = "fcf",  # "fcf" | "pe" | "blend"
 ) -> dict[str, dict[str, Any]]:
     """
     4.2 Multi-Asset Fundamental 3-Scenario Valuation (Bull / Base / Bear):
@@ -228,6 +349,7 @@ def compute_fcf_scenario_mu(
                 "bear_price": round(float(bear_price), 2),
                 "fcf_per_share": None,
                 "fcf_yield": round(carry, 4),
+                "dividend_yield": round(carry, 4),
                 "current_p_fcf": round(dur, 2),
                 "base_growth": 0.0,
                 "base_multiple": round(dur, 2),
@@ -272,19 +394,30 @@ def compute_fcf_scenario_mu(
             base_p = implied_eps * (1.0 + base_g) * base_pe
             bear_p = implied_eps * (1.0 + bear_g) * bear_pe
 
+            und_div = 0.008 if is_growth else 0.014
             if is_opt_inc:
-                # Covered-call ETFs trade upside cap for high option-income distributions
-                bull_p = price + (bull_p - price) * 0.30
-                base_p = price + (base_p - price) * 0.45
-                bear_p = price + (bear_p - price) * 0.85
-                note_txt = f"ETF 穿透 PE ({trailing_pe:.1f}x) + 期权覆盖封顶折减 + TTM 派息 {div_yield*100:.2f}%"
+                # No-arbitrage covered-call payoff: high distribution comes from call premium / ROC
+                r_bull = (bull_p / price - 1.0) + und_div
+                r_base = (base_p / price - 1.0) + und_div
+                r_bear = (bear_p / price - 1.0) + und_div
+                tr_bull = min(r_bull, 0.14) + 0.015
+                tr_base = r_base + 0.008
+                tr_bear = r_bear + 0.030
+                bull_p = max(price * 0.25, price * (1.0 + tr_bull - div_yield))
+                base_p = max(price * 0.25, price * (1.0 + tr_base - div_yield))
+                bear_p = max(price * 0.25, price * (1.0 + tr_bear - div_yield))
+                note_txt = f"ETF 穿透 PE ({trailing_pe:.1f}x) · 无套利备兑封顶 + TTM 派息 {div_yield*100:.2f}%"
             elif lev_mult > 1.0:
-                # Leveraged ETF: amplify underlying price return by L and deduct financing + vol drag
-                fin_drag = (lev_mult - 1.0) * 0.055 + 0.045
-                bull_p = price * (1.0 + lev_mult * ((bull_p / price) - 1.0) - fin_drag)
-                base_p = price * (1.0 + lev_mult * ((base_p / price) - 1.0) - fin_drag)
-                bear_p = max(price * 0.25, price * (1.0 + lev_mult * ((bear_p / price) - 1.0) - fin_drag))
-                note_txt = f"{lev_mult:.0f}x 杠杆 ETF · 底层穿透 PE ({trailing_pe:.1f}x) 放大并扣融资与波动拖累"
+                # Arithmetic expected return: L * E[R_und_total] - (L-1)*(r_f + 40bps) - 95bps fee
+                # (Volatility drag 0.5*L^2*sigma^2 is deducted by Module 4 solver, NOT double-counted here!)
+                lev_fin_cost = (lev_mult - 1.0) * 0.049 + 0.0095
+                r_bull = (bull_p / price - 1.0) + und_div
+                r_base = (base_p / price - 1.0) + und_div
+                r_bear = (bear_p / price - 1.0) + und_div
+                bull_p = max(price * 0.15, price * (1.0 + lev_mult * r_bull - lev_fin_cost - div_yield))
+                base_p = max(price * 0.15, price * (1.0 + lev_mult * r_base - lev_fin_cost - div_yield))
+                bear_p = max(price * 0.15, price * (1.0 + lev_mult * r_bear - lev_fin_cost - div_yield))
+                note_txt = f"{lev_mult:.0f}x 杠杆 ETF · 底层穿透 PE ({trailing_pe:.1f}x) 放大并扣融资与费率（波动损耗由求解器统一扣除）"
             else:
                 note_txt = f"ETF 穿透市盈率 PE ({trailing_pe:.1f}x → 中枢 {base_pe:.1f}x) + 派息 {div_yield*100:.2f}%"
 
@@ -303,6 +436,7 @@ def compute_fcf_scenario_mu(
                 "bear_price": round(float(bear_p), 2),
                 "fcf_per_share": round(implied_eps, 2),
                 "fcf_yield": round(1.0 / trailing_pe, 4),
+                "dividend_yield": round(div_yield, 4),
                 "current_p_fcf": round(float(trailing_pe), 2),
                 "base_growth": round(base_g, 4),
                 "base_multiple": round(base_pe, 2),
@@ -313,8 +447,10 @@ def compute_fcf_scenario_mu(
             }
             continue
 
-        # --- Branch C: Operating Stocks with Positive FCF (True FCF ex-SBC x Multiple) ---
+        # --- Branch C & D: Operating Stocks (FCF and/or P/E) & Financials/BDCs (P/E) ---
+        val_mode = (valuation_metric or "fcf").strip().lower()
         has_valid_fcf = bool(shares and shares > 0 and raw_fcf is not None and raw_fcf > 0)
+        fcf_live_res: dict[str, Any] | None = None
         if has_valid_fcf:
             effective_fcf = float(raw_fcf - sbc) if deduct_sbc else float(raw_fcf)
             if effective_fcf <= 0:
@@ -367,10 +503,11 @@ def compute_fcf_scenario_mu(
                 fcf0=effective_fcf,
             )
 
-            out[sym] = {
+            fcf_live_res = {
                 "available": True,
                 "method": "fcf_multiple",
-                "method_label": "真实 FCF × 倍数",
+                "method_label": "真实 FCF × 倍数 (今日快照)",
+                "multiple_label": "P/FCF",
                 "mu": round(mu_val, 5),
                 "current_price": round(float(price), 2),
                 "expected_price": round(float(expected_price), 2),
@@ -379,6 +516,7 @@ def compute_fcf_scenario_mu(
                 "bear_price": round(float(bear_price), 2),
                 "fcf_per_share": round(float(fcf_per_share), 2),
                 "fcf_yield": round(fcf_yield, 4),
+                "dividend_yield": round(div_yield, 4),
                 "current_p_fcf": round(current_multiple, 2),
                 "base_growth": round(base_growth, 4),
                 "base_multiple": round(base_mult, 2),
@@ -387,23 +525,23 @@ def compute_fcf_scenario_mu(
                 "reverse_dcf_implied_growth": round(rev_dcf_g, 4) if rev_dcf_g is not None else None,
                 "note": sbc_note,
             }
-            continue
 
-        # --- Branch D: Financial / BDC Stocks (where FCF is negative due to lending) -> P/E + Dividend ---
-        pe_use = forward_pe if (forward_pe and 3.0 <= forward_pe <= 60.0) else (
-            trailing_pe if (trailing_pe and 3.0 <= trailing_pe <= 60.0) else None
+        pe_live_res: dict[str, Any] | None = None
+        pe_use = forward_pe if (forward_pe and 3.0 <= forward_pe <= 65.0) else (
+            trailing_pe if (trailing_pe and 3.0 <= trailing_pe <= 65.0) else None
         )
         if pe_use is not None:
             eps_est = float(price / pe_use)
             is_fin = "financial" in sector.lower() or sym in {"MAIN", "ARCC", "HTGC", "BXSL", "OBDC", "CSWC"}
-            # High-payout BDCs distribute ~90%+ of NII, so organic EPS growth is modest (0%-4%) while yield drives returns
-            base_g = 0.02 if is_fin else 0.06
+            eg_snap = snap.get("earnings_growth") or snap.get("revenue_growth")
+            raw_eg = float(np.clip(eg_snap, -0.10, 0.30)) if (eg_snap is not None and not is_fin) else (0.02 if is_fin else 0.08)
+            base_g = 0.02 if is_fin else float(np.clip(0.55 * raw_eg + 0.45 * 0.08, -0.02, 0.22))
             bull_g = base_g + 0.04
             bear_g = base_g - 0.06
-            fair_pe = 10.5 if is_fin else 16.0
-            base_pe = float(np.clip(0.70 * pe_use + 0.30 * fair_pe, 7.0, 24.0))
-            bull_pe = float(np.clip(base_pe * 1.12, 8.0, 28.0))
-            bear_pe = float(np.clip(base_pe * 0.80, 6.0, 18.0))
+            fair_pe = 10.5 if is_fin else float(np.clip(16.0 + 60.0 * max(base_g, 0.0), 14.0, 32.0))
+            base_pe = float(np.clip(0.70 * pe_use + 0.30 * fair_pe, 7.0, 48.0 if not is_fin else 24.0))
+            bull_pe = float(np.clip(base_pe * 1.12, 8.0, 55.0 if not is_fin else 28.0))
+            bear_pe = float(np.clip(base_pe * 0.80, 6.0, 36.0 if not is_fin else 18.0))
 
             bull_p = eps_est * (1.0 + bull_g) * bull_pe
             base_p = eps_est * (1.0 + base_g) * base_pe
@@ -412,10 +550,11 @@ def compute_fcf_scenario_mu(
             mu_val = float(np.clip((expected_p - price) / price + div_yield, -0.45, 0.55))
 
             pb_txt = f" · P/B {pb:.2f}x" if pb else ""
-            out[sym] = {
+            pe_live_res = {
                 "available": True,
                 "method": "pe_dividend",
-                "method_label": "金融/BDC PE + 高分红",
+                "method_label": "金融/BDC PE + 高分红" if is_fin else "个股 P/E × 倍数 (今日快照)",
+                "multiple_label": "P/E",
                 "mu": round(mu_val, 5),
                 "current_price": round(float(price), 2),
                 "expected_price": round(float(expected_p), 2),
@@ -424,15 +563,50 @@ def compute_fcf_scenario_mu(
                 "bear_price": round(float(bear_p), 2),
                 "fcf_per_share": round(eps_est, 2),
                 "fcf_yield": round(1.0 / pe_use, 4),
+                "dividend_yield": round(div_yield, 4),
                 "current_p_fcf": round(float(pe_use), 2),
                 "base_growth": round(base_g, 4),
                 "base_multiple": round(base_pe, 2),
                 "bull_multiple": round(bull_pe, 2),
                 "bear_multiple": round(bear_pe, 2),
                 "reverse_dcf_implied_growth": None,
-                "note": f"金融/放贷类改用 PE ({pe_use:.1f}x{pb_txt}) + TTM 派息 {div_yield*100:.2f}%",
+                "note": f"今日快照 PE ({pe_use:.1f}x{pb_txt}) + TTM 派息 {div_yield*100:.2f}%",
+            }
+
+        if val_mode == "pe":
+            if pe_live_res is not None:
+                out[sym] = pe_live_res
+                continue
+            if fcf_live_res is not None:
+                out[sym] = fcf_live_res
+                continue
+        elif val_mode == "blend" and fcf_live_res is not None and pe_live_res is not None:
+            b_bull = 0.5 * fcf_live_res["bull_price"] + 0.5 * pe_live_res["bull_price"]
+            b_base = 0.5 * fcf_live_res["base_price"] + 0.5 * pe_live_res["base_price"]
+            b_bear = 0.5 * fcf_live_res["bear_price"] + 0.5 * pe_live_res["bear_price"]
+            b_exp = p_bull * b_bull + p_base * b_base + p_bear * b_bear
+            b_mu = float(np.clip((b_exp - price) / price + div_yield, -0.45, 0.55))
+            out[sym] = {
+                **pe_live_res,
+                "method": "fcf_pe_blend",
+                "method_label": "P/FCF (50%) + P/E (50%) 融合 (今日快照)",
+                "mu": round(b_mu, 5),
+                "expected_price": round(float(b_exp), 2),
+                "bull_price": round(float(b_bull), 2),
+                "base_price": round(float(b_base), 2),
+                "bear_price": round(float(b_bear), 2),
+                "fcf_sub": fcf_live_res,
+                "pe_sub": pe_live_res,
+                "note": f"50% P/FCF ({fcf_live_res['current_p_fcf']:.1f}x) + 50% P/E ({pe_live_res['current_p_fcf']:.1f}x) · 分红 {div_yield*100:.2f}%",
             }
             continue
+        else:
+            if fcf_live_res is not None:
+                out[sym] = fcf_live_res
+                continue
+            if pe_live_res is not None:
+                out[sym] = pe_live_res
+                continue
 
         out[sym] = {
             "available": False,
@@ -775,11 +949,12 @@ def compute_subjective_mu(
 # ---------------------------------------------------------------------------
 
 DEFAULT_SOURCE_WEIGHTS = {
-    "reverse_implied": 0.30,   # 4.1
-    "fcf_valuation": 0.25,     # 4.2
-    "analyst_consensus": 0.20, # 4.3
-    "llm_news": 0.15,          # 4.4
-    "subjective": 0.10,        # 4.5
+    "ols_trend": 0.0,          # 4.0 (5Y Price OLS -> +1Y extrapolation)
+    "reverse_implied": 0.50,   # 4.1
+    "fcf_valuation": 0.50,     # 4.2
+    "analyst_consensus": 0.0,  # 4.3
+    "llm_news": 0.0,           # 4.4 (default 0 -> 0 token burn)
+    "subjective": 0.0,         # 4.5
 }
 
 
@@ -793,7 +968,12 @@ def compute_expected_returns_panel(
     prior_mode: str = "risk_parity",
     risk_aversion: float = DEFAULT_RISK_AVERSION,
     deduct_sbc: bool = True,
+    valuation_metric: str = "fcf",
     fcf_probs: tuple[float, float, float] = (0.25, 0.50, 0.25),
+    use_live_42_snapshot: bool = False,
+    as_of_date: pd.Timestamp | None = None,
+    pit_ctx: dict[str, Any] | None = None,
+    prices_df: pd.DataFrame | None = None,
     subjective_targets: dict[str, float | None] | None = None,
     run_llm: bool = False,
     force_refresh_llm: bool = False,
@@ -802,9 +982,13 @@ def compute_expected_returns_panel(
     finnhub_api_key: str | None = None,
 ) -> dict[str, Any]:
     """
-    Compute all 5 mu sources and aggregate per-asset with strict missing-source exclusion:
+    Compute all 6 mu sources (4.0 OLS + 4.1..4.5) and aggregate per-asset with strict missing-source exclusion:
     If a source is unavailable (None) for asset i, it receives 0 weight and the remaining
     available sources are re-normalized to sum to 1.0.
+
+    By default (`use_live_42_snapshot=False`), Sources 4.0, 4.1, and 4.2 call the EXACT SAME
+    unified causal engines used by Module 5 Backtest, guaranteeing 0.00% discrepancy between
+    Tab 4 and Tab 5 for any 4.0 + 4.1 + 4.2 blend.
     """
     weights_cfg = dict(DEFAULT_SOURCE_WEIGHTS)
     if source_weights:
@@ -812,21 +996,68 @@ def compute_expected_returns_panel(
             if k in weights_cfg and v is not None:
                 weights_cfg[k] = max(0.0, float(v))
 
-    s41 = compute_reverse_implied_mu(cov_df, snapshots, risk_free_rate, risk_aversion=risk_aversion, prior_mode=prior_mode)
-    s42 = compute_fcf_scenario_mu(tickers, snapshots, deduct_sbc=deduct_sbc, scenario_probs=fcf_probs)
-    s43 = compute_analyst_consensus_mu(tickers, snapshots)
-    s44 = compute_llm_news_mu(
-        tickers,
-        snapshots,
-        run_live=run_llm,
-        force_refresh=force_refresh_llm,
-        gemini_api_key=gemini_api_key,
-        openai_api_key=openai_api_key,
-        finnhub_api_key=finnhub_api_key,
+    s40 = compute_causal_ols_trend_mu(
+        prices_df=prices_df,
+        tickers=tickers,
+        as_of_date=as_of_date,
+        window_years=5,
+        snapshots=snapshots,
     )
+    s41 = compute_reverse_implied_mu(cov_df, snapshots, risk_free_rate, risk_aversion=risk_aversion, prior_mode=prior_mode)
+    if use_live_42_snapshot:
+        s42 = compute_fcf_scenario_mu(
+            tickers,
+            snapshots,
+            deduct_sbc=deduct_sbc,
+            scenario_probs=fcf_probs,
+            valuation_metric=valuation_metric,
+        )
+    elif pit_ctx is not None or as_of_date is not None or weights_cfg.get("fcf_valuation", 0.0) > 1e-9:
+        is_stock_map = {sym: not bool(snapshots.get(sym, {}).get("is_etf", False)) for sym in tickers}
+        ctx_42 = (
+            pit_ctx
+            if pit_ctx is not None
+            else load_pit_valuation_context(tickers, years=16, is_stock_map=is_stock_map)
+        )
+        eval_dt = pd.Timestamp(as_of_date) if as_of_date is not None else pd.Timestamp.today().normalize()
+        s42 = {
+            sym: evaluate_pit_42_at_date(
+                sym=sym,
+                as_of_date=eval_dt,
+                ctx=ctx_42,
+                deduct_sbc=deduct_sbc,
+                scenario_probs=fcf_probs,
+                valuation_metric=valuation_metric,
+            )
+            for sym in tickers
+        }
+    else:
+        s42 = {sym: {"available": False, "reason": "未启用 C 估值权重", "mu": None} for sym in tickers}
+    s43 = compute_analyst_consensus_mu(tickers, snapshots)
+    if weights_cfg.get("llm_news", 0.0) <= 1e-9:
+        s44 = {
+            sym: {
+                "available": False,
+                "reason": "E. LLM 权重为 0%，已自动跳过（0 Token 消耗）",
+                "mu": None,
+                "headlines": [],
+            }
+            for sym in tickers
+        }
+    else:
+        s44 = compute_llm_news_mu(
+            tickers,
+            snapshots,
+            run_live=run_llm,
+            force_refresh=force_refresh_llm,
+            gemini_api_key=gemini_api_key,
+            openai_api_key=openai_api_key,
+            finnhub_api_key=finnhub_api_key,
+        )
     s45 = compute_subjective_mu(tickers, snapshots, subjective_targets=subjective_targets)
 
     sources_by_key = {
+        "ols_trend": s40,
         "reverse_implied": s41,
         "fcf_valuation": s42,
         "analyst_consensus": s43,
@@ -880,6 +1111,7 @@ def compute_expected_returns_panel(
                 "is_etf": bool(snap.get("is_etf", False)),
                 "price": snap.get("price"),
                 "dividend_yield": round(float(snap.get("dividend_yield") or 0.0), 5),
+                "mu_40_ols": s40[sym]["mu"],
                 "mu_41_reverse": s41[sym]["mu"],
                 "mu_42_fcf": s42[sym]["mu"],
                 "mu_43_analyst": s43[sym]["mu"],
@@ -892,6 +1124,7 @@ def compute_expected_returns_panel(
                 if snap.get("price")
                 else None,
                 "details": {
+                    "ols_trend": s40[sym],
                     "reverse_implied": s41[sym],
                     "fcf_valuation": s42[sym],
                     "analyst_consensus": s43[sym],

@@ -44,17 +44,20 @@ class ExpectedReturnsRequest(BaseModel):
     w_crisis: float = 0.10
     source_weights: dict[str, float] = Field(
         default_factory=lambda: {
-            "reverse_implied": 0.30,
-            "fcf_valuation": 0.25,
-            "analyst_consensus": 0.20,
-            "llm_news": 0.15,
-            "subjective": 0.10,
+            "ols_trend": 0.0,
+            "reverse_implied": 0.50,
+            "fcf_valuation": 0.50,
+            "analyst_consensus": 0.0,
+            "llm_news": 0.0,
+            "subjective": 0.0,
         }
     )
     aggregation_mode: str = "weighted_avg"  # weighted_avg | black_litterman
     prior_mode: str = "risk_parity"         # risk_parity | market_cap
     risk_aversion: float = Field(default=2.5, ge=0.5, le=10.0)
     deduct_sbc: bool = True
+    valuation_metric: str = "blend"  # fcf | pe | blend
+    use_live_42_snapshot: bool = False
     prob_bull: float = 0.25
     prob_base: float = 0.50
     prob_bear: float = 0.25
@@ -64,6 +67,32 @@ class ExpectedReturnsRequest(BaseModel):
     gemini_api_key: str | None = None
     openai_api_key: str | None = None
     finnhub_api_key: str | None = None
+
+
+class MuAccuracyAuditRequest(BaseModel):
+    tickers: list[str] = Field(min_length=2, max_length=20)
+    audit_years: int = Field(default=10, ge=3, le=15)
+    lookback_years: int = Field(default=5, ge=1, le=15)
+    vol_model: str = "blend_conservative"
+    cov_model: str = "weighted_blend_lw"
+    w_short: float = 0.35
+    w_long: float = 0.55
+    w_crisis: float = 0.10
+    source_weights: dict[str, float] = Field(
+        default_factory=lambda: {
+            "ols_trend": 0.0,
+            "reverse_implied": 0.50,
+            "fcf_valuation": 0.50,
+            "analyst_consensus": 0.0,
+            "llm_news": 0.0,
+            "subjective": 0.0,
+        }
+    )
+    prior_mode: str = "risk_parity"
+    risk_aversion: float = Field(default=2.5, ge=0.5, le=10.0)
+    deduct_sbc: bool = True
+    valuation_metric: str = "blend"  # fcf | pe | blend
+    exclude_leveraged: bool = True
 
 
 class OptimizeRequest(ExpectedReturnsRequest):
@@ -85,6 +114,7 @@ class OptimizeRequest(ExpectedReturnsRequest):
 class BacktestRequest(BaseModel):
     tickers: list[str] = Field(min_length=2, max_length=20)
     years: int = Field(default=6, ge=2, le=15)
+    lookback_years: int | None = Field(default=None, ge=1, le=15)
     estimation_window: int = Field(default=504, ge=126, le=1260)
     rebalance_freq: str = "Q"  # M | Q | W
     vol_model: str = "blend_conservative"
@@ -92,7 +122,13 @@ class BacktestRequest(BaseModel):
     w_short: float = 0.35
     w_long: float = 0.55
     w_crisis: float = 0.10
-    pit_mu_mode: str = "reverse_implied_pit"  # reverse_implied_pit | sec_fcf_pit_blend | risk_parity_only
+    pit_mu_mode: str = "reverse_implied_pit"  # legacy fallback when source_weights is omitted
+    source_weights: dict[str, float] | None = None
+    prior_mode: str = "risk_parity"
+    risk_aversion: float = Field(default=2.5, ge=0.5, le=10.0)
+    deduct_sbc: bool = True
+    valuation_metric: str = "blend"  # fcf | pe | blend
+    use_live_42_snapshot: bool = False
     solver_mode: str = "unlevered"
     unlevered_gamma: float = 2.0
     max_weight: float = 0.35
@@ -108,6 +144,17 @@ class BacktestRequest(BaseModel):
     band_threshold: float = Field(default=0.04, ge=0.0, le=0.25)
     enable_crash_guard: bool = False
     crash_guard_vol_cap: float = Field(default=0.20, ge=0.06, le=0.60)
+
+
+class SaveStrategyRequest(BaseModel):
+    id: str | None = None
+    name: str = Field(min_length=1, max_length=80)
+    description: str = ""
+    config: dict
+
+
+class ActivateStrategyRequest(BaseModel):
+    id: str
 
 
 class BrokerConfig(BaseModel):
@@ -144,3 +191,37 @@ class ExecuteOrdersRequest(BrokerConfig):
 
 class ResetSimRequest(BaseModel):
     cash: float = Field(default=100_000.0, ge=1000.0, le=100_000_000.0)
+
+
+class PlaygroundAnalyzeRequest(BaseModel):
+    ticker: str = Field(default="QQQ", min_length=1, max_length=12)
+    years: int = Field(default=10, ge=2, le=15)
+    trend_years: float = Field(default=5.0, ge=1.0, le=10.0)
+    trend_mode: str = "rolling"          # rolling | static
+    band_method: str = "trend_residual"  # trend_residual | ewma_vol | bollinger
+    band_k: float = Field(default=2.0, ge=0.5, le=3.5)
+    vol_window_days: int = Field(default=0, ge=0, le=2520)
+    percentile_window_years: int = Field(default=10, ge=2, le=15)
+    price_basis: str = "total_return"    # total_return | price_only
+    deduct_sbc: bool = True
+    rule_signal: str = "trend_pct"       # trend_pct | pe_pct | pfcf_pct | combo_trend_pe | combo_trend_pfcf | combo_all
+    sizing_mode: str = "step"            # step | linear
+    low_pct: float = Field(default=0.25, ge=0.02, le=0.90)
+    high_pct: float = Field(default=0.80, ge=0.10, le=0.98)
+    weight_low: float = Field(default=1.00, ge=0.0, le=1.50)
+    weight_mid: float = Field(default=0.80, ge=0.0, le=1.50)
+    weight_high: float = Field(default=0.40, ge=0.0, le=1.50)
+    rebalance_freq: str = "M"            # W | M | D
+    cost_bps: float = Field(default=5.0, ge=0.0, le=50.0)
+    # Strategy Lab Suite params (SMA200 + Event Ledger with Price-In & Falsification)
+    enable_price_in: bool = True
+    enable_falsify: bool = True
+    falsify_z: float = Field(default=2.2, ge=1.2, le=4.0)
+    sma_buffer_pct: float = Field(default=0.01, ge=0.0, le=0.05)
+    suite_max_weight: float = Field(default=1.0, ge=0.5, le=1.5)
+    event_low_pct: float = Field(default=0.20, ge=0.05, le=0.45)
+    event_high_pct: float = Field(default=0.80, ge=0.55, le=0.95)
+    overwrite_high_pct: float = Field(default=0.85, ge=0.70, le=0.95)
+    overwrite_use_time_exit: bool = True
+    overwrite_use_mfe_exit: bool = True
+    overwrite_rest_days: int = Field(default=63, ge=0, le=180)

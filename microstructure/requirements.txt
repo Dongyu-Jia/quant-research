@@ -1,0 +1,11 @@
+# Track 2 (microstructure/) isolated dependencies
+databento>=0.52.0
+numpy>=2.2.0
+pandas>=2.2.0
+pyarrow>=19.0.0
+duckdb>=1.2.0
+scipy>=1.15.0
+httpx>=0.28.0
+python-dotenv>=1.0.1
+pydantic>=2.10.0
+pytest>=8.3.0

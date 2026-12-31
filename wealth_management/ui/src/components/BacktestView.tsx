@@ -1,16 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Calendar, Play, ShieldCheck } from 'lucide-react'
+import { Calendar, CheckCircle2, ChevronLeft, ChevronRight, Play, ShieldCheck } from 'lucide-react'
 import { fmtNum, fmtPct } from '../api'
-import type { BacktestResponse, PerformanceMetrics } from '../types'
+import type { BacktestResponse, OptimizeResponse, PerformanceMetrics, SourceWeights } from '../types'
 import { PlotlyChart } from './PlotlyChart'
 
 interface Props {
+  strategyName: string
   btYears: number
   setBtYears: (v: number) => void
   rebalanceFreq: string
   setRebalanceFreq: (v: string) => void
-  pitMuMode: string
-  setPitMuMode: (v: string) => void
   costBps: number
   setCostBps: (v: number) => void
   bandThreshold: number
@@ -19,28 +18,28 @@ interface Props {
   setEnableCrashGuard: (v: boolean) => void
   crashGuardVolCap: number
   setCrashGuardVolCap: (v: number) => void
+  allowCash: boolean
+  setAllowCash: (v: boolean) => void
+  sourceWeights: SourceWeights
+  priorMode: 'risk_parity' | 'market_cap'
+  useLive42Snapshot: boolean
   solverMode: string
   volModel: string
   covModel: string
+  lookbackYears: number
+  optData: OptimizeResponse | null
   constraintSummary?: string
   btData: BacktestResponse | null
   loading: boolean
   onRun: () => void
 }
 
-const PIT_MU_OPTIONS = [
-  { id: 'reverse_implied_pit', label: '4.1 滚动公式反推均衡先验 (默认，100% 因果无穿越)' },
-  { id: 'sec_fcf_pit_blend', label: '4.1 + SEC EDGAR Filing-Date 历史 FCF 混合 (严格按公告发布日)' },
-  { id: 'risk_parity_only', label: '纯风险平价 / HRP（完全不依赖 μ）' },
-]
-
 export const BacktestView: React.FC<Props> = ({
+  strategyName,
   btYears,
   setBtYears,
   rebalanceFreq,
   setRebalanceFreq,
-  pitMuMode,
-  setPitMuMode,
   costBps,
   setCostBps,
   bandThreshold,
@@ -49,9 +48,16 @@ export const BacktestView: React.FC<Props> = ({
   setEnableCrashGuard,
   crashGuardVolCap,
   setCrashGuardVolCap,
+  allowCash,
+  setAllowCash,
+  sourceWeights,
+  priorMode,
+  useLive42Snapshot,
   solverMode,
   volModel,
   covModel,
+  lookbackYears,
+  optData,
   constraintSummary,
   btData,
   loading,
@@ -96,11 +102,61 @@ export const BacktestView: React.FC<Props> = ({
     ? Math.min(Math.max(0, snapshotIdx), Math.max(0, btData.weight_history.dates.length - 1))
     : 0
 
+  const rebalIndices = useMemo(() => {
+    if (!btData) return [] as number[]
+    const rSet = new Set(btData.weight_history.rebalance_dates ?? [])
+    const idxs: number[] = []
+    btData.weight_history.dates.forEach((d, i) => {
+      if (rSet.has(d)) idxs.push(i)
+    })
+    return idxs
+  }, [btData])
+
+  const lastRebalIdx = rebalIndices.length > 0 ? rebalIndices[rebalIndices.length - 1] : 0
+  const isRebalEffectiveDate = rebalIndices.includes(safeIdx)
+  const prevRebalIdx = useMemo(() => {
+    for (let i = rebalIndices.length - 1; i >= 0; i--) {
+      if (rebalIndices[i] < safeIdx) return rebalIndices[i]
+    }
+    return null
+  }, [rebalIndices, safeIdx])
+  const nextRebalIdx = useMemo(() => {
+    for (let i = 0; i < rebalIndices.length; i++) {
+      if (rebalIndices[i] > safeIdx) return rebalIndices[i]
+    }
+    return null
+  }, [rebalIndices, safeIdx])
+
+  const isLatestSnapshot = btData ? safeIdx === btData.weight_history.dates.length - 1 : false
+  const solverTargetMap = useMemo(() => {
+    const m: Record<string, number> = {}
+    if (!optData) return m
+    optData.allocations.forEach((a) => {
+      m[a.ticker] = a.weight
+    })
+    m['__CASH__'] = optData.summary.cash_weight
+    return m
+  }, [optData])
+
   const snapshotDate = btData?.weight_history.dates[safeIdx] ?? ''
+  const rebalDayTarget = snapshotDate ? (btData?.weight_history.rebalance_targets?.[snapshotDate] ?? null) : null
+  const isFullyUnified = !!btData?.anti_lookahead_audit.fully_unified_with_solver
+  const liveOverlayPct = Math.round(
+    ((sourceWeights.analyst_consensus || 0) +
+      (sourceWeights.llm_news || 0) +
+      (sourceWeights.subjective || 0)) *
+      100
+  )
+  const w40Pct = Math.round((sourceWeights.ols_trend || 0) * 100)
+  const w41Pct = Math.round((sourceWeights.reverse_implied || 0) * 100)
+  const w42Pct = Math.round((sourceWeights.fcf_valuation || 0) * 100)
+  const isStrictlyAlignedConfig = liveOverlayPct === 0 && (w42Pct === 0 || !useLive42Snapshot)
+
   const snapshotRows = useMemo(() => {
     if (!btData || btData.weight_history.dates.length === 0) return []
     const wh = btData.weight_history
     const prevIdx = Math.max(0, safeIdx - 1)
+    const todayTgt = btData.latest_target_weights ?? null
     const rows = wh.tickers.map((sym) => {
       const w = wh.weights[sym]?.[safeIdx] ?? 0
       const prevW = wh.weights[sym]?.[prevIdx] ?? w
@@ -108,6 +164,9 @@ export const BacktestView: React.FC<Props> = ({
         ticker: sym,
         weight: w,
         delta: w - prevW,
+        rebalTarget: rebalDayTarget ? (rebalDayTarget[sym] ?? 0) : null,
+        todayTarget: todayTgt ? (todayTgt[sym] ?? 0) : null,
+        solverWeight: optData ? (solverTargetMap[sym] ?? 0) : null,
         isCash: false,
       }
     })
@@ -118,10 +177,13 @@ export const BacktestView: React.FC<Props> = ({
       ticker: 'CASH (无风险短债)',
       weight: cashW,
       delta: cashW - prevCashW,
+      rebalTarget: rebalDayTarget ? (rebalDayTarget['CASH'] ?? 0) : null,
+      todayTarget: todayTgt ? (todayTgt['CASH'] ?? 0) : null,
+      solverWeight: optData ? (solverTargetMap['__CASH__'] ?? 0) : null,
       isCash: true,
     })
     return rows
-  }, [btData, safeIdx])
+  }, [btData, safeIdx, optData, solverTargetMap, rebalDayTarget])
 
   const equityData = useMemo(() => {
     if (!btData) return []
@@ -265,7 +327,7 @@ export const BacktestView: React.FC<Props> = ({
         </div>
         <p className="text-emerald-900/90 leading-relaxed">
           每个历史调仓日 <span className="num">T</span> 仅使用截至当日的滚动历史数据计算协方差与因果 <span className="num">μ</span>，权重从 <span className="num">T+1</span> 交易日生效，闲置现金按 FRED 真实历史 3M 美债日化计息。
-          系统已强制屏蔽以下仅含当期截面的信号进入历史回测：<strong>4.3 当期机构目标价</strong>、<strong>4.4 当期 LLM 新闻预测</strong>、<strong>4.5 当期主观价格</strong>。
+          系统已强制屏蔽以下仅含当期截面的信号进入历史回测：<strong>D. 当期机构目标价</strong>、<strong>E. 当期 LLM 新闻预测</strong>、<strong>F. 当期主观价格</strong>。
         </p>
       </section>
 
@@ -290,19 +352,32 @@ export const BacktestView: React.FC<Props> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-          <div className="md:col-span-2">
-            <label className="block text-muted mb-1">历史无穿越 μ 引擎（Point-in-Time）</label>
-            <select
-              value={pitMuMode}
-              onChange={(e) => setPitMuMode(e.target.value)}
-              className="w-full rounded border border-slate-300 bg-surface px-2.5 py-1.5"
-            >
-              {PIT_MU_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+          <div className="md:col-span-2 rounded-md bg-canvas border border-slate-200/80 px-3 py-2 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-ink">1→5 同策略直通参数（自动继承第 1–4 页）</span>
+              {isStrictlyAlignedConfig ? (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-up border border-emerald-200 text-[10px] font-medium">
+                  <CheckCircle2 className="w-3 h-3" />
+                  100% 严格同源
+                </span>
+              ) : (
+                <span className="px-1.5 py-0.5 rounded bg-amber-50 text-kelly border border-amber-200 text-[10px] font-medium">
+                  {liveOverlayPct > 0
+                    ? `含今日观点叠加 (${liveOverlayPct}%)`
+                    : 'C 估值启用了今日快照覆盖'}
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] text-muted leading-relaxed">
+              当前策略：<strong className="text-ink">{strategyName}</strong> · 窗口 <span className="num">{lookbackYears}Y</span> · 先验{' '}
+              <span className="num">{priorMode === 'market_cap' ? '市值CAPM' : '逆波动均衡'}</span> · 第 3 页因果源{' '}
+              <span className="num">
+                {w40Pct > 0 ? `A.OLS(${w40Pct}%) / ` : ''}
+                B.反推({w41Pct}%) / C.估值{useLive42Snapshot ? '快照覆盖' : '历史分位'}({w42Pct}%)
+              </span>
+              {liveOverlayPct > 0 && '（历史回测自动屏蔽 D/E/F 防未来函数）'}
+              {liveOverlayPct === 0 && w42Pct > 0 && useLive42Snapshot && '（关闭第 3 页「C 今日快照覆盖」即可 100% 对齐）'}
+            </div>
           </div>
 
           <div>
@@ -361,6 +436,18 @@ export const BacktestView: React.FC<Props> = ({
             />
           </div>
 
+          {solverMode === 'unlevered' && (
+            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={allowCash}
+                onChange={(e) => setAllowCash(e.target.checked)}
+                className="rounded border-slate-300 text-brand"
+              />
+              <span>允许保留现金 (∑w ≤ 1，取消即强制满仓)</span>
+            </label>
+          )}
+
           <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -368,7 +455,7 @@ export const BacktestView: React.FC<Props> = ({
               onChange={(e) => setEnableCrashGuard(e.target.checked)}
               className="rounded border-slate-300 text-brand"
             />
-            <span>日度 EWMA 急刹（仅建议加杠杆时开启）</span>
+            <span>日度 EWMA 急刹（触发时会临时切入现金，仅建议加杠杆时开启）</span>
           </label>
 
           {enableCrashGuard && (
@@ -504,18 +591,52 @@ export const BacktestView: React.FC<Props> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => prevRebalIdx !== null && setSnapshotIdx(prevRebalIdx)}
+                  disabled={prevRebalIdx === null}
+                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-emerald-200 bg-emerald-50/70 text-up hover:border-up disabled:opacity-35"
+                  title="跳转到上一个调仓生效日（零行情漂移）"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  上一调仓日
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSnapshotIdx(lastRebalIdx)}
+                  className={`px-2 py-1 rounded border font-medium ${
+                    isRebalEffectiveDate
+                      ? 'border-up bg-emerald-100 text-up'
+                      : 'border-emerald-300 bg-emerald-50 text-up hover:bg-emerald-100'
+                  }`}
+                  title="跳转到最近一次调仓生效日（T+1，零行情漂移）"
+                >
+                  最近调仓日 ({btData.weight_history.dates[lastRebalIdx]})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => nextRebalIdx !== null && setSnapshotIdx(nextRebalIdx)}
+                  disabled={nextRebalIdx === null}
+                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded border border-emerald-200 bg-emerald-50/70 text-up hover:border-up disabled:opacity-35"
+                  title="跳转到下一个调仓生效日（零行情漂移）"
+                >
+                  下一调仓日
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => setSnapshotIdx(maxDdIdx)}
                   className="px-2 py-1 rounded border border-slate-200 bg-canvas hover:border-down hover:text-down"
                 >
                   最大回撤谷底 ({btData.weight_history.dates[maxDdIdx]})
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSnapshotIdx(maxCashIdx)}
-                  className="px-2 py-1 rounded border border-slate-200 bg-canvas hover:border-kelly hover:text-kelly"
-                >
-                  最高现金避险日 ({btData.weight_history.dates[maxCashIdx]})
-                </button>
+                {(btData.weight_history.cash[maxCashIdx] ?? 0) > 0.005 && (
+                  <button
+                    type="button"
+                    onClick={() => setSnapshotIdx(maxCashIdx)}
+                    className="px-2 py-1 rounded border border-slate-200 bg-canvas hover:border-kelly hover:text-kelly"
+                  >
+                    最高现金避险日 ({btData.weight_history.dates[maxCashIdx]})
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSnapshotIdx(btData.weight_history.dates.length - 1)}
@@ -539,6 +660,7 @@ export const BacktestView: React.FC<Props> = ({
                   {btData.weight_history.dates.map((d, i) => (
                     <option key={d} value={i}>
                       {d}
+                      {rebalIndices.includes(i) ? ' [调仓日]' : ''}
                     </option>
                   ))}
                 </select>
@@ -601,52 +723,139 @@ export const BacktestView: React.FC<Props> = ({
 
               {/* Selected Date Holdings Snapshot Table */}
               <div className="border border-slate-200 rounded-md overflow-hidden">
-                <div className="px-3 py-2 bg-subtle border-b border-slate-200 flex items-center justify-between text-xs">
-                  <span className="font-semibold text-ink num">{snapshotDate} 持仓快照</span>
-                  <span className="num text-[11px] text-muted">
+                <div className="px-3 py-2 bg-subtle border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-semibold text-ink num">{snapshotDate}</span>
+                    {isRebalEffectiveDate && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-up text-[10px] font-medium shrink-0">
+                        调仓生效日 · 零漂移
+                      </span>
+                    )}
+                  </div>
+                  <span className="num text-[11px] text-muted shrink-0">
                     风险仓位 {fmtPct(1 - (btData.weight_history.cash[safeIdx] ?? 0), 1)}
                   </span>
                 </div>
+                {isRebalEffectiveDate && !isLatestSnapshot && (
+                  <div className="px-3 py-2 border-b bg-emerald-50/70 border-emerald-200/80 text-[11px] text-emerald-950 leading-relaxed">
+                    <strong>✓ 调仓生效日（T+1，零行情漂移）：</strong>
+                    {bandThreshold <= 0.0001
+                      ? '当前偏离带为 0%，当日实际持仓与当日求解器目标 100% 一致。'
+                      : `当前开启了 ±${Math.round(bandThreshold * 100)}% 偏离带（为省换手，仅把超带标的调回带边），右列同步展示当日求解器中心目标供对照；把偏离带设为 0% 即可完全重合。`}
+                  </div>
+                )}
+                {isLatestSnapshot && (
+                  <div
+                    className={`px-3 py-2 border-b text-[11px] leading-relaxed ${
+                      isFullyUnified
+                        ? 'bg-emerald-50/70 border-emerald-200/80 text-emerald-950'
+                        : 'bg-amber-50/70 border-amber-200/80 text-amber-950'
+                    }`}
+                  >
+                    {isFullyUnified ? (
+                      <>
+                        <strong>✅ 1→5 严格同一策略对齐：</strong>
+                        「今日目标 (=第4页)」与第 4 页最优资金权重完全一致；「漂移持仓」为自上次调仓日（
+                        <span className="num">{btData.anti_lookahead_audit.last_rebalance_date ?? '上期'}</span>）自然漂移后的实际持仓。
+                      </>
+                    ) : (
+                      <>
+                        <strong>防未来函数提示：</strong>
+                        第 4 页叠加了今日实时数据（{useLive42Snapshot && w42Pct > 0 ? 'C 今日快照' : ''}
+                        {useLive42Snapshot && w42Pct > 0 && liveOverlayPct > 0 ? ' + ' : ''}
+                        {liveOverlayPct > 0 ? 'D/E/F 实时观点' : ''}），历史回测仅按因果源{' '}
+                        <strong>{btData.anti_lookahead_audit.pit_mu_mode}</strong> 滚动计算；「漂移持仓」自{' '}
+                        <span className="num">{btData.anti_lookahead_audit.last_rebalance_date ?? '上期'}</span> 漂移而来。
+                      </>
+                    )}
+                  </div>
+                )}
                 <div className="max-h-[300px] overflow-y-auto">
                   <table className="w-full text-xs">
                     <thead className="bg-canvas text-muted sticky top-0 border-b border-slate-200">
                       <tr>
-                        <th className="text-left font-medium px-3 py-1.5">标的</th>
-                        <th className="text-right font-medium px-2 py-1.5">权重</th>
-                        <th className="text-left font-medium px-2 py-1.5 w-20">占比条</th>
-                        <th className="text-right font-medium px-3 py-1.5">较上期 Δ</th>
+                        <th className="text-left font-medium px-2.5 py-1.5">标的</th>
+                        <th className="text-right font-medium px-2 py-1.5">
+                          {isRebalEffectiveDate ? '调仓后持仓' : isLatestSnapshot ? '漂移持仓' : '当日持仓'}
+                        </th>
+                        {isLatestSnapshot ? (
+                          <th className="text-right font-medium px-2 py-1.5 text-brand">
+                            {isFullyUnified ? '今日目标(=第4页)' : '回测今日目标'}
+                          </th>
+                        ) : isRebalEffectiveDate && rebalDayTarget ? (
+                          <th className="text-right font-medium px-2 py-1.5 text-brand">当日求解目标</th>
+                        ) : (
+                          <th className="text-left font-medium px-2 py-1.5 w-20">占比条</th>
+                        )}
+                        {isLatestSnapshot && !isFullyUnified && optData ? (
+                          <th className="text-right font-medium px-2.5 py-1.5 text-kelly">第4页目标</th>
+                        ) : (
+                          <th className="text-right font-medium px-2.5 py-1.5">较上期 Δ</th>
+                        )}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {snapshotRows.map((row) => (
                         <tr key={row.ticker} className={row.isCash ? 'bg-subtle/60 font-medium' : 'hover:bg-slate-50'}>
-                          <td className="px-3 py-1.5 font-semibold num text-ink">{row.ticker}</td>
+                          <td className="px-2.5 py-1.5 font-semibold num text-ink">{row.ticker}</td>
                           <td
-                            className={`px-2 py-1.5 text-right num font-semibold ${
-                              row.isCash ? 'text-slate-700' : row.weight > 0.001 ? 'text-brand' : 'text-slate-300'
+                            className={`px-2 py-1.5 text-right num ${
+                              row.isCash ? 'text-slate-700' : row.weight > 0.001 ? 'text-ink' : 'text-slate-300'
                             }`}
                           >
                             {fmtPct(row.weight)}
                           </td>
-                          <td className="px-2 py-1.5">
-                            <div className="w-full h-1.5 bg-slate-100 rounded overflow-hidden">
-                              <div
-                                className={`h-full rounded ${row.isCash ? 'bg-slate-400' : 'bg-brand'}`}
-                                style={{ width: `${Math.min(100, Math.max(0, row.weight * 100))}%` }}
-                              />
-                            </div>
-                          </td>
-                          <td
-                            className={`px-3 py-1.5 text-right num text-[11px] ${
-                              Math.abs(row.delta) < 0.0005
-                                ? 'text-slate-300'
-                                : row.delta > 0
-                                ? 'text-up'
-                                : 'text-down'
-                            }`}
-                          >
-                            {Math.abs(row.delta) < 0.0005 ? '0.0%' : fmtPct(row.delta, 1, true)}
-                          </td>
+                          {isLatestSnapshot ? (
+                            <td
+                              className={`px-2 py-1.5 text-right num font-semibold ${
+                                row.isCash
+                                  ? 'text-slate-700'
+                                  : (row.todayTarget ?? 0) > 0.001
+                                  ? 'text-brand'
+                                  : 'text-slate-300'
+                              }`}
+                            >
+                              {row.todayTarget !== null ? fmtPct(row.todayTarget) : '—'}
+                            </td>
+                          ) : isRebalEffectiveDate && rebalDayTarget ? (
+                            <td
+                              className={`px-2 py-1.5 text-right num font-semibold ${
+                                row.isCash
+                                  ? 'text-slate-700'
+                                  : (row.rebalTarget ?? 0) > 0.001
+                                  ? 'text-brand'
+                                  : 'text-slate-300'
+                              }`}
+                            >
+                              {row.rebalTarget !== null ? fmtPct(row.rebalTarget) : '—'}
+                            </td>
+                          ) : (
+                            <td className="px-2 py-1.5">
+                              <div className="w-full h-1.5 bg-slate-100 rounded overflow-hidden">
+                                <div
+                                  className={`h-full rounded ${row.isCash ? 'bg-slate-400' : 'bg-brand'}`}
+                                  style={{ width: `${Math.min(100, Math.max(0, row.weight * 100))}%` }}
+                                />
+                              </div>
+                            </td>
+                          )}
+                          {isLatestSnapshot && !isFullyUnified && optData ? (
+                            <td className="px-2.5 py-1.5 text-right num text-[11px] text-kelly">
+                              {row.solverWeight !== null ? fmtPct(row.solverWeight) : '—'}
+                            </td>
+                          ) : (
+                            <td
+                              className={`px-2.5 py-1.5 text-right num text-[11px] ${
+                                Math.abs(row.delta) < 0.0005
+                                  ? 'text-slate-300'
+                                  : row.delta > 0
+                                  ? 'text-up'
+                                  : 'text-down'
+                              }`}
+                            >
+                              {Math.abs(row.delta) < 0.0005 ? '0.0%' : fmtPct(row.delta, 1, true)}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>

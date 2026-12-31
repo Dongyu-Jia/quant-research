@@ -4,8 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quant-research"
-version = "0.1.0"
-description = "Private quantitative research repository (Track 1: Wealth Management, Track 2: Microstructure)"
+version = "1.0.0"
+description = "Open-source two-track quantitative research workbench (Track 1: Wealth Management & Single-Asset Playground, Track 2: Market Microstructure)"
+license = { text = "MIT" }
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]

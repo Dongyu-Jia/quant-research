@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-PROJECT_ID="${GOOGLE_CLOUD_PROJECT:-cs224n-483918}"
+PROJECT_ID="${GOOGLE_CLOUD_PROJECT:-}"
 REGION="${GCP_REGION:-us-west1}"
 SERVICE_NAME="${CLOUD_RUN_SERVICE:-quant-wealth-workbench}"
 
@@ -15,6 +15,11 @@ if [ -f .env ]; then
   set -a
   source .env
   set +a
+fi
+
+if [ -z "${PROJECT_ID}" ]; then
+  echo "ERROR: Please set GOOGLE_CLOUD_PROJECT in .env or environment before deploying."
+  exit 1
 fi
 
 if [ -z "${WM_ACCESS_PASSWORD:-}" ]; then

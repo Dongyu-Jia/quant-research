@@ -1,35 +1,29 @@
-# Project Context & Handoff
+# Architecture Context & Engineering Guidelines
 
-## Owner Preferences & Constraints
-- Address the user as **总督**.
-- **Jurisdiction / Compliance**: US-compliant accounts only (no offshore Binance/OKX/Bybit derivatives, no Polymarket). Legally accessible venues: US Equities/Options/Futures (IBKR Pro), US-regulated crypto perps/futures (Coinbase Financial Markets, Kraken Pro, CME), US-regulated prediction markets (Kalshi).
-- **Execution style**: Make sensible micro-decisions autonomously; avoid asking trivial choices.
-- **Preferred Default Universe (Track 1)**: Growth (`QQQ`, `QLD`, `XLG`), Gold (`GLD`), High-Income / Dividend / MLP / BDC / Option-Income (`SCHD`, `EPD`, `MO`, `MPLX`, `MAIN`, `ARCC`, `HTGC`, `QQQI`; alternate BDCs in catalog: `BXSL`, `OBDC`, `CSWC`), Cash & Treasuries (`SGOV`, `TLT`).
+## Strict Two-Track Separation
+This repository is intentionally split into **two completely independent tracks** with separate codebases, data tiers, risk models, and evaluation criteria (enforced by automated isolation tests in `microstructure/tests/test_isolation.py`):
 
-## Strict Two-Track Architecture
-The repository is intentionally split into **two completely independent tracks** (separate code, data tiers, risk models, and evaluation criteria):
-
-### Track 1: `wealth_management/` (中长期财富管理 / 守富引擎)
+### Track 1: `wealth_management/` (Long/Medium-Term Wealth Management & Single-Asset Playground)
 - **Horizon**: Monthly / Quarterly / Multi-year.
-- **Role**: Disciplined capital preservation & steady compounding (Sharpe ~0.7–1.0, low drawdown).
-- **Core framework**:
-  - Risk Parity + Multi-Factor (Value, Quality, Low-Volatility) + Reverse DCF / FCF Yield / Black-Litterman (`Π = γ Σ w_mkt`).
-  - Portfolio sizing: Constrained No-Borrowing Efficient Frontier + Half-Kelly risk aversion (`γ = 2`, tangent slope `dμ/dσ = 2σ`), daily EWMA volatility crash-guard circuit breaker, quarterly/band rebalancing (trade back to band edge, not center) + cash-flow rebalancing.
-- **Data stack (100% Free)**: `yfinance` / Tiingo (adjusted EOD), FRED API (rates/macro), SEC EDGAR XBRL (`edgartools`, strictly aligned by filing date), Ken French Data Library.
-- **Immediate Milestone 1**: Build `wealth_management/data/` + `wealth_management/models/` + `wealth_management/portfolios/` using 15Y ETF data (US Equities, Treasuries, Gold, Commodities, Quality/Value ETFs) and run a walk-forward backtest comparing 60/40 vs Risk Parity vs Unlevered Frontier + EWMA Crash Guard.
+- **Role**: Disciplined capital preservation, transparent valuation auditing, and steady risk-adjusted compounding.
+- **Core modules (1 → 6 + Playground)**:
+  1. **Universe & Screening**: Dynamic multi-asset catalog (Growth ETFs, Gold, High-Yield Dividend/MLP/BDC/Option-Income, Cash/Treasuries, Blue-Chip Stocks) with historical return/covariance preview.
+  2. **Risk & Denoised Covariance**: Decoupled volatility forecasting (EWMA, GARCH, Yang-Zhang) + multi-horizon blended Ledoit-Wolf / Marchenko-Pastur RMT denoised covariance matrix.
+  3. **Multi-Source Expected Return Engine (`μ`) + 3.1 Prediction Accuracy Audit**: Combines Reverse-Implied Equilibrium Prior, Rolling 5Y OLS, Fundamental Valuation (SEC 10-K/10-Q Rolling TTM P/E & Look-Through ETF P/FCF with 3×3 Earnings × Multiple scenarios), Analyst Consensus, LLM News Valuation, and Subjective Targets — plus out-of-sample Rank IC / RMSE / Cross-Sectional $R^2$ auditing.
+  4. **Constrained Convex Solver**: Unlevered Frontier, Full/Half Kelly, Risk Parity / Min-Var with single-stock cap, sector cap, minimum assets/sectors, and cash controls.
+  5. **Strict Anti-Lookahead Walk-Forward Backtest**: Point-in-Time SEC alignment (`filed` date), FRED 3M T-Bill risk-free rate, benchmark comparison (QQQ, SPY, 60/40, Equal-Weight), and interactive holdings snapshot table.
+  6. **One-Click Execution**: PaperSim, IBKR (`ib_async`), and Alpaca REST with Sell-First ordering, What-If preview, and live-port interlocks.
+  7. **Independent Playground**: Single-asset valuation & trend-channel percentile lab, threshold breach event study (30D/90D/1Y annualized return & MFE), and causal strategy suite (`SMA200`, `30D/90D/1Y Active Event Ledger` with one-way Price-In & Falsification, `Combo`, and `Single-Event Overwrite`).
+- **Data stack ($0.00)**: `yfinance`, FRED CSV, SEC EDGAR XBRL CompanyFacts, Yahoo Finance RSS.
 
-### Track 2: `microstructure/` (市场微结构与高确定性套利 / 发家引擎)
-- **Horizon**: Minutes / Closing Auction (15:30–16:00 EST) / Overnight / 1–5 Days.
-- **Role**: High-Sharpe (S >= 2.0), low-beta structural alpha driven by mechanical/forced flows and passive Maker execution (not HFT latency racing against HRT/Jane Street).
-- **Core target edges**:
-  1. Single-stock 2x Leveraged ETF daily closing rebalancing flow (`A * L(L-1) * r`) + overnight mean reversion.
-  2. NYSE/Nasdaq Closing Auction (MOC) imbalance liquidity-distortion reversion (filtered by SEC 8-K / news vacuum to avoid adverse selection).
-  3. Index rebalancing MOC flows & post-effective reversion.
-  4. Cross-sectional liquidity-shock residual reversion & Kalshi prediction-market structural arbitrage (optional expansion).
-- **Data stack**: **Databento** (\$125 free credit, pay-as-you-go ~\$0.40/GB — US Equities + official NYSE/Nasdaq `imbalance` schema) or **Polygon.io (Massive)** Starter (\$29/mo); **never** use Alpaca Free IEX-only volume for closing microstructure research. Live execution via IBKR Pro (`ib_async`).
-- **Immediate Milestone 2**: Once Databento (or Polygon) API key is placed in local `.env`, pull consolidated 1-min bars + 15:50–16:00 official MOC imbalances for high-vol single-stock leveraged ETF underlyings (e.g., NVDA, TSLA, MSTR) and validate net-of-cost Sharpe & overnight reversion.
+### Track 2: `microstructure/` (Market Microstructure & Structural Arbitrage Research)
+- **Horizon**: Minutes / Closing Auction (15:30–16:00 ET) / Overnight / 1–5 Days.
+- **Role**: Empirical hypothesis testing of mechanical flows, auction imbalances, passive volatility-band market making, and options VRP under realistic execution friction (`bbo-1m` spreads, IBKR Pro fees, borrow costs, and strict chronological IS/OOS splits).
+- **Data stack**: Databento (with hard per-request and cumulative USD cost guards + Parquet caching), SEC EDGAR 8-K exact-timestamp adverse-selection filter, and free US-regulated Kalshi API scanner.
 
-## Prior Conversation Reference
-- Original strategy & theory session ID: `0c831f02-ad66-478c-8811-b2ecb200896e` ("华尔街有效交易策略解析").
-- Interactive Efficient Frontier / Kelly widget artifact: `/Users/dongyujia/.gemini/antigravity/brain/0c831f02-ad66-478c-8811-b2ecb200896e/kelly_frontier.html`.
-- Existing reference memos: `docs/01_quant_foundations.md`, `docs/02_data_architecture.md`.
+## Core Reference Docs
+- [Design Philosophy & Empirical Lessons](docs/DESIGN_PHILOSOPHY.md)
+- [Quickstart Tutorial & Live Demo Guide](docs/TUTORIAL_AND_DEMO.md)
+- [Quantitative Finance Foundations](docs/01_quant_foundations.md)
+- [Two-Track Data Architecture](docs/02_data_architecture.md)
+- [Cloud Deployment & IBKR Execution Guide](docs/03_cloud_deployment_and_ibkr.md)

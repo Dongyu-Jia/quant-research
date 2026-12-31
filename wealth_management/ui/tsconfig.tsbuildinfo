@@ -1,1 +1,0 @@
-{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/backtestview.tsx","./src/components/executionview.tsx","./src/components/expectedreturnsview.tsx","./src/components/optimizerview.tsx","./src/components/plotlychart.tsx","./src/components/riskmodelview.tsx","./src/components/universeview.tsx"],"version":"5.9.3"}

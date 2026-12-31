@@ -25,14 +25,14 @@ DEFAULT_RISK_AVERSION = 2.5
 # SEC EDGAR requires a descriptive User-Agent header
 SEC_USER_AGENT = os.getenv(
     "SEC_USER_AGENT",
-    "QuantResearchTrack1/1.0 (contact: dongyuj.vip@gmail.com)",
+    "QuantResearchTrack1/1.0 (contact: quant-research@example.com)",
 )
 
 # Optional external API keys / GCP ADC config
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 FINNHUB_API_KEY = os.getenv("FINNHUB_API_KEY", "").strip()
-GCP_PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT", "cs224n-483918").strip()
+GCP_PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
 GCP_LOCATION = os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1").strip()
 DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
 FALLBACK_GEMINI_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite")
