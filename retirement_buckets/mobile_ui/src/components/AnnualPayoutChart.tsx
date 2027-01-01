@@ -94,14 +94,15 @@ export const AnnualPayoutChart: React.FC<AnnualPayoutChartProps> = ({
           ) : isZeroCut ? (
             <span>
               📉 {summary.totalMonths} 个月里 <strong className="text-emerald-300">{summary.normalMonths} 个月满额</strong>，仅{' '}
-              <strong className="text-rose-300">{summary.disasterMonths} 个极端熊市月</strong>暂停提取（折现少领{' '}
-              <strong className="text-amber-300">{formatMoney(summary.totalShortfallRealUsd, currency)}</strong>）
+              <strong className="text-rose-300">{summary.disasterMonths} 个极端熊市月</strong>停发（折现少领{' '}
+              <strong className="text-amber-300">{formatMoney(summary.totalShortfallRealUsd, currency)}</strong>
+              ，期间建议降低花销或打零工过渡）
             </span>
           ) : (
             <span>
               🛡️ {summary.totalMonths} 个月里 <strong className="text-emerald-300">{summary.normalMonths} 个月满额</strong>，仅{' '}
               <strong className="text-amber-300">{summary.disasterMonths} 个极端熊市月</strong>按 6 折发放{' '}
-              {formatMoney(summary.monthlyDisasterUsd, currency, false)}/月（仅少领 {(summary.shortfallPct * 100).toFixed(1)}%）
+              {formatMoney(summary.monthlyDisasterUsd, currency, false)}/月（仅少领 {(summary.shortfallPct * 100).toFixed(1)}%，期间可适当降低花销或打零工补充）
             </span>
           )}
         </div>

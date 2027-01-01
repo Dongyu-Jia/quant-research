@@ -237,6 +237,21 @@ export const AnnualWithdrawalChart: React.FC<AnnualWithdrawalChartProps> = ({
         <span className="text-white/70">👆 滑动查每年</span>
       </div>
 
+      {/* Practical tip when any bear-market pause or cut occurs */}
+      {!isFullPay && ledger.some((r) => r.dm > 0) && (
+        <div
+          className={`rounded-2xl px-3 py-2 text-[11px] leading-snug border ${
+            isZeroCut
+              ? 'bg-rose-500/12 border-rose-300/30 text-rose-100'
+              : 'bg-amber-400/12 border-amber-300/30 text-amber-100'
+          }`}
+        >
+          💡 遇到极端熊市{isZeroCut ? '停发' : '减发'}月份：
+          <strong className="text-white">建议降低花销，或者打零工过渡</strong>
+          ，避免在股市低谷割肉卖股。
+        </div>
+      )}
+
       {/* Quiet Collapsible Year-by-Year Withdrawal Table (NPV) */}
       <button
         type="button"
