@@ -230,7 +230,7 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
 
           <div className="flex items-baseline justify-between gap-2">
             <div className="flex items-baseline gap-1.5">
-              <span className="text-4xl font-black text-white num tracking-tight">
+              <span className="text-3xl font-black text-white num tracking-tight">
                 {formatMoney(plan.monthlyUsd, currency, false)}
               </span>
               <span className="text-xs font-bold text-white/80">/月</span>

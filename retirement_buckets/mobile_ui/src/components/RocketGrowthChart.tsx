@@ -104,7 +104,7 @@ export const RocketGrowthChart: React.FC<RocketGrowthChartProps> = ({
             {focusYear} 年账上{isNpv ? '剩余（NPV 折合今日购买力）' : '实际余额（已扣历年生活费）'}
           </div>
           <div className="flex items-baseline gap-2 mt-0.5">
-            <span className="text-3xl font-black text-white num">
+            <span className="text-2xl font-black text-white num">
               {formatMoney(focusTotal, currency)}
             </span>
             <span className="rounded-full bg-black/45 border border-amber-300/30 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-200 num whitespace-nowrap">

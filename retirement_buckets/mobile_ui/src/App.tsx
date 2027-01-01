@@ -593,7 +593,7 @@ export default function App() {
               </div>
 
               <div className="space-y-2 pt-1">
-                <h1 className="text-[38px] font-black tracking-tight leading-[1.12] text-white">
+                <h1 className="text-[28px] sm:text-[32px] font-black tracking-tight leading-[1.16] text-white">
                   AGI 来了，
                   <br />
                   你准备好退休了吗？
@@ -660,7 +660,7 @@ export default function App() {
                 STEP 1 · 先选你想去哪里退休
               </div>
               <div className="flex items-baseline gap-2.5">
-                <span className="text-4xl font-black tracking-tight text-white">
+                <span className="text-3xl font-black tracking-tight text-white">
                   {city.name}
                 </span>
                 <span className="text-base font-bold text-amber-200">
@@ -843,7 +843,7 @@ export default function App() {
                 预计每年提取生活费
               </div>
               <div className="flex items-baseline gap-2.5">
-                <span className="text-5xl font-black tracking-tight text-white num">
+                <span className="text-[36px] sm:text-[40px] leading-none font-black tracking-tight text-white num">
                   {formatMoney(annualUsd, currency)}
                 </span>
                 <span className="text-sm font-bold text-white/85">/年</span>
@@ -1080,7 +1080,7 @@ export default function App() {
                 </div>
 
                 <div className="flex items-baseline gap-2.5 mt-1">
-                  <span className="text-5xl font-black tracking-tight text-white num">
+                  <span className="text-[36px] sm:text-[40px] leading-none font-black tracking-tight text-white num">
                     {currency === 'CNY' ? dualGrandTotal.cny : dualGrandTotal.usd}
                   </span>
                   <span className="text-xs font-bold text-emerald-300 num">

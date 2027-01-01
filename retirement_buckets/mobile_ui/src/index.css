@@ -3,10 +3,22 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    font-size: 14.5px;
+    -webkit-text-size-adjust: 100% !important;
+    text-size-adjust: 100% !important;
+  }
+  @media (min-width: 640px) {
+    html {
+      font-size: 15.5px;
+    }
+  }
   html,
   body {
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100% !important;
+    text-size-adjust: 100% !important;
     background-color: #090d16;
     color: #ffffff;
   }

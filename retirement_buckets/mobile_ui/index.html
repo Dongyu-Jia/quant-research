@@ -6,6 +6,23 @@
     <meta name="theme-color" content="#12233E" />
     <meta name="description" content="AGI 来了，你准备好退休了吗？选座城市、算清每月账单，30 秒算出我要在哪里退休、每月领多少、要存多少钱！" />
     <title>AGI 来了，你准备好退休了吗？ · 退休护照</title>
+    <script>
+      (function () {
+        function lockWeChatFontSize() {
+          if (typeof window.WeixinJSBridge === 'object' && typeof window.WeixinJSBridge.invoke === 'function') {
+            window.WeixinJSBridge.invoke('setFontSizeCallback', { fontSize: 0 });
+            window.WeixinJSBridge.on('menu:setfont', function () {
+              window.WeixinJSBridge.invoke('setFontSizeCallback', { fontSize: 0 });
+            });
+          }
+        }
+        if (typeof window.WeixinJSBridge === 'object') {
+          lockWeChatFontSize();
+        } else if (document.addEventListener) {
+          document.addEventListener('WeixinJSBridgeReady', lockWeChatFontSize, false);
+        }
+      })();
+    </script>
   </head>
   <body class="bg-[#090D16] text-white antialiased selection:bg-rose-400/40">
     <div id="root"></div>

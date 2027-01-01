@@ -82,7 +82,7 @@ export const AnnualPayoutChart: React.FC<AnnualPayoutChartProps> = ({
         <div className="text-xs font-black text-amber-200">💸 一、每月到手生活费</div>
         <div className="flex items-baseline justify-between gap-2 flex-wrap">
           <div className="flex items-baseline gap-1.5">
-            <span className="text-4xl font-black text-emerald-300 num">
+            <span className="text-3xl font-black text-emerald-300 num">
               {formatMoney(summary.monthlyFullUsd, currency, false)}
             </span>
             <span className="text-xs font-bold text-white/80">
