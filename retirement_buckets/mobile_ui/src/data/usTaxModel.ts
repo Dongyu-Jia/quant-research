@@ -235,6 +235,11 @@ const US_CITY_TAX_PROFILES: Record<string, UsCityTaxProfile> = {
     stateLabel: '德州 (0%州税)',
     stateNote: '德州 0% 州所得税，分红与资本利得仅缴联邦税与超额 NIIT',
   },
+  houston: {
+    stateCode: 'TX',
+    stateLabel: '德州 (0%州税)',
+    stateNote: '德州 0% 州所得税，分红与资本利得仅缴联邦税与超额 NIIT',
+  },
   honolulu: {
     stateCode: 'HI',
     stateLabel: '夏威夷州 (HI)',

@@ -347,6 +347,15 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     propertyTaxPct: 1.88,
     propertyTaxNote: '德州享 0% 州个人所得税，但奥斯汀房产税率较高（约 1.8%–2.0%/年）',
   },
+  houston: {
+    rentMult: 0.56,
+    homePriceMult: 0.54,
+    livingMult: 0.86,
+    foodMult: 0.82, // Bellaire Chinatown & H-Mart/99 Ranch super affordable & authentic dining!
+    healthMult: 0.94, // World-class Texas Medical Center right in town
+    propertyTaxPct: 2.15,
+    propertyTaxNote: '德州享 0% 州个人所得税，休斯顿/糖城房产税约 2.0%–2.3%/年（含社区维护）',
+  },
   honolulu: {
     rentMult: 0.92,
     homePriceMult: 0.98,
@@ -1404,6 +1413,32 @@ const CITY_LOCAL_HINTS: Record<string, CityLocalHints> = {
       x2: '优质 PPO 商业医保 + 年度全面深度体检',
       x35: '顶级全美直付 PPO 医保（含休斯顿名院网络）',
       x7: '礼宾私人医生 + 全球顶级健康抗衰管理',
+    },
+  },
+  houston: {
+    housing: {
+      x1: '休斯顿/糖城现代带泳池精装一居（比加州便宜超半）',
+      x2: '糖城（Sugar Land）/凯蒂好学区大草坪独栋 House',
+      x35: '纪念区（Memorial）/市中心高空大平层或湖景大别墅',
+      x7: '河橡区（River Oaks）顶级庄园豪宅 + 全职管家维护',
+    },
+    buyHousing: {
+      x1: '全款购置休斯顿/糖城精装联排或小独栋',
+      x2: '全款购置糖城/凯蒂宽敞大院子独栋 House',
+      x35: '全款购置 Memorial / 西大学城高档泳池大宅',
+      x7: '全款购置 River Oaks 顶豪私家花园庄园',
+    },
+    transport: {
+      x1: '经济可靠日系/混动车（德州油价全美最低之一）',
+      x2: '宽敞全尺寸 SUV / 新能源车 + IAH 枢纽直飞便利',
+      x35: '双豪华 SUV + 欧美亚商务舱频繁直飞度假',
+      x7: '旗舰豪车车库 + 私人飞机拼机与全球头等舱',
+    },
+    healthcare: {
+      x1: '德州 ACA 商业医保刚性保费 + 德州医学中心就近门诊',
+      x2: '优质 PPO 商保（直通德州医学中心 / MD Anderson 体系）',
+      x35: '顶级低自付全美 PPO + 全球顶尖医学中心 VIP 体检',
+      x7: '顶级私人礼宾医生 + 德州医学中心与全球医疗绿通',
     },
   },
   toronto: {
