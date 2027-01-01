@@ -97,9 +97,9 @@ ASSET_METADATA: dict[str, dict[str, str]] = {
         "proxy_note": "2013-08 前用北美四大管道龙头 (EPD/ENB/TRP/WMB) 等权扣 100bp 费率精确合成 (Corr 0.92)",
     },
     "BDC_TOP": {
-        "name": "头部 3 大内部管理 BDC 市值加权合成篮子",
+        "name": "3 大精选蓝筹 BDC 市值加权篮子 (ARCC/MAIN/CSWC)",
         "role": "income_credit",
-        "proxy_note": "只选内部管理（无高额外部管理费）：MAIN 55% + HTGC 30% + CSWC 15%（2005-06 前 50% CSWC + 50% VWEHX，扣 15bp 调仓费）",
+        "proxy_note": "按市值加权实盘合成 3 大精选蓝筹 BDC：ARCC 64% + MAIN 28% + CSWC 8%（2004-10 前 50% CSWC + 50% VWEHX，扣 15bp 调仓费）",
     },
     "XLP": {
         "name": "美股必需消费 ETF",
@@ -155,11 +155,11 @@ BUCKET2_INCOME_DEFENSE_TICKERS: set[str] = {
     "TLT",
 }
 
-# Market-cap weights of Top-3 US Internally Managed Blue-Chip BDCs (~$10.1B combined mcap; zero external advisor fee drain)
+# Market-cap weights of Top-3 Selected Blue-Chip BDCs (~$20.1B combined mcap: ARCC #1 leader + MAIN & CSWC internally managed)
 BDC_TOP_MCAP_WEIGHTS: dict[str, float] = {
-    "MAIN": 0.55,   # Main Street Capital (~$5.6B, IPO 2007-10) — 最大内部管理 BDC，月度派息+特别分红
-    "HTGC": 0.30,   # Hercules Capital (~$3.0B, IPO 2005-06) — 第二大内部管理 BDC，科技/生命科学创投债龙头
-    "CSWC": 0.15,   # Capital Southwest (~$1.5B, IPO 1961) — 老牌内部管理蓝筹 BDC，1999起全周期实盘数据
+    "ARCC": 0.64,   # Ares Capital (~$13.0B, IPO 2004-10) — 全美最大 BDC 龙头，穿越 2008 危机
+    "MAIN": 0.28,   # Main Street Capital (~$5.6B, IPO 2007-10) — 内部管理第一王者，月度派息+特别分红
+    "CSWC": 0.08,   # Capital Southwest (~$1.5B, IPO 1961) — 老牌内部管理蓝筹 BDC，1999起全周期实盘数据
 }
 
 # Conservative structural annual cash distribution yields (used for Dividends-First cashflow waterfall).

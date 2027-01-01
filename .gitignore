@@ -25,14 +25,14 @@ wealth_management/data/cache/
 wealth_management/execution/audit_log.jsonl
 wealth_management/execution/paper_sim_state.json
 retirement_buckets/data/cache/*
-!retirement_buckets/data/cache/monthly_panel_v7.parquet
-!retirement_buckets/data/cache/dataset_meta_v7.json
+!retirement_buckets/data/cache/monthly_panel_v8.parquet
+!retirement_buckets/data/cache/dataset_meta_v8.json
 microstructure/.venv/
 microstructure/data/raw/
 microstructure/data/processed/
 microstructure/data/cost_ledger.jsonl
 *.parquet
-!retirement_buckets/data/cache/monthly_panel_v7.parquet
+!retirement_buckets/data/cache/monthly_panel_v8.parquet
 *.h5
 *.csv
 *.db

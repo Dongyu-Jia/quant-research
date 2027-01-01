@@ -90,120 +90,120 @@ const COUNTRY_ECONOMICS: Record<string, CountryEconomicModel> = {
     defaultPropertyTaxPct: 0.02,
     propertyTaxNote: '泰国自住房产税率极低（约 0.02%），高价豪宅略升',
     tiers: {
-      // Anchored to Chiang Mai/Thailand comfortable couple baseline (1x ~$12k–$16k/yr)
-      x1: { rent: 380, homePrice: 95_000, ownMaint: 90, food: 260, transport: 80, healthcare: 90, leisure: 140, eduReserve: 120 },
-      x2: { rent: 740, homePrice: 205_000, ownMaint: 155, food: 460, transport: 185, healthcare: 165, leisure: 380, eduReserve: 290 },
-      x35: { rent: 1_450, homePrice: 440_000, ownMaint: 300, food: 780, transport: 410, healthcare: 320, leisure: 900, eduReserve: 680 },
-      x7: { rent: 3_100, homePrice: 1_250_000, ownMaint: 700, food: 1_450, transport: 1_050, healthcare: 660, leisure: 2_300, eduReserve: 1_650 },
+      // Anchored to Thailand household baseline (2025–2026 groceries + mixed Thai/cafe dining)
+      x1: { rent: 380, homePrice: 95_000, ownMaint: 90, food: 360, transport: 80, healthcare: 90, leisure: 140, eduReserve: 120 },
+      x2: { rent: 740, homePrice: 205_000, ownMaint: 155, food: 640, transport: 185, healthcare: 165, leisure: 380, eduReserve: 290 },
+      x35: { rent: 1_450, homePrice: 440_000, ownMaint: 300, food: 1_080, transport: 410, healthcare: 320, leisure: 900, eduReserve: 680 },
+      x7: { rent: 3_100, homePrice: 1_250_000, ownMaint: 700, food: 1_950, transport: 1_050, healthcare: 660, leisure: 2_300, eduReserve: 1_650 },
     },
   },
   indonesia: {
     defaultPropertyTaxPct: 0.1,
     propertyTaxNote: '印尼土地建筑税 PBB 约 0.1%（外籍多为长期租赁/产权架构）',
     tiers: {
-      // Bali 2025–2026 expat/villa reality: Canggu/Ubud 1BR pool villa on annual lease ~$520/mo
-      x1: { rent: 520, homePrice: 125_000, ownMaint: 120, food: 270, transport: 80, healthcare: 105, leisure: 165, eduReserve: 130 },
-      x2: { rent: 950, homePrice: 265_000, ownMaint: 210, food: 470, transport: 195, healthcare: 190, leisure: 440, eduReserve: 310 },
-      x35: { rent: 1_750, homePrice: 580_000, ownMaint: 380, food: 780, transport: 440, healthcare: 360, leisure: 1_020, eduReserve: 720 },
-      x7: { rent: 3_600, homePrice: 1_700_000, ownMaint: 880, food: 1_400, transport: 1_100, healthcare: 740, leisure: 2_500, eduReserve: 1_750 },
+      // Bali 2025–2026 expat/villa reality: local warung + cafe/imported groceries
+      x1: { rent: 520, homePrice: 125_000, ownMaint: 120, food: 380, transport: 80, healthcare: 105, leisure: 165, eduReserve: 130 },
+      x2: { rent: 950, homePrice: 265_000, ownMaint: 210, food: 680, transport: 195, healthcare: 190, leisure: 440, eduReserve: 310 },
+      x35: { rent: 1_750, homePrice: 580_000, ownMaint: 380, food: 1_150, transport: 440, healthcare: 360, leisure: 1_020, eduReserve: 720 },
+      x7: { rent: 3_600, homePrice: 1_700_000, ownMaint: 880, food: 2_050, transport: 1_100, healthcare: 740, leisure: 2_500, eduReserve: 1_750 },
     },
   },
   china: {
     defaultPropertyTaxPct: 0.0,
     propertyTaxNote: '中国大陆普通自住房目前免征房产税（上海/重庆极高总价多套另计）',
     tiers: {
-      // Anchored to Chengdu (~¥9k/mo = ¥10.8万/yr at 1x); China医保+百万医疗 genuinely ~¥325/mo at 1x!
-      x1: { rent: 420, homePrice: 160_000, ownMaint: 85, food: 360, transport: 85, healthcare: 45, leisure: 170, eduReserve: 165 },
-      x2: { rent: 820, homePrice: 340_000, ownMaint: 150, food: 630, transport: 220, healthcare: 90, leisure: 480, eduReserve: 450 },
-      x35: { rent: 1_600, homePrice: 730_000, ownMaint: 300, food: 1_020, transport: 510, healthcare: 195, leisure: 1_120, eduReserve: 1_050 },
-      x7: { rent: 3_350, homePrice: 1_950_000, ownMaint: 680, food: 1_800, transport: 1_280, healthcare: 470, leisure: 2_750, eduReserve: 2_400 },
+      // Anchored to Chengdu (1x food ¥2,816/mo, 2x ¥5,200/mo; China医保+百万医疗 ~¥325/mo at 1x)
+      x1: { rent: 420, homePrice: 160_000, ownMaint: 85, food: 390, transport: 85, healthcare: 45, leisure: 170, eduReserve: 165 },
+      x2: { rent: 820, homePrice: 340_000, ownMaint: 150, food: 720, transport: 220, healthcare: 90, leisure: 480, eduReserve: 450 },
+      x35: { rent: 1_600, homePrice: 730_000, ownMaint: 300, food: 1_250, transport: 510, healthcare: 195, leisure: 1_120, eduReserve: 1_050 },
+      x7: { rent: 3_350, homePrice: 1_950_000, ownMaint: 680, food: 2_280, transport: 1_280, healthcare: 470, leisure: 2_750, eduReserve: 2_400 },
     },
   },
   malaysia: {
     defaultPropertyTaxPct: 0.15,
     propertyTaxNote: '马来西亚门牌税 + 地税合计极低（约 0.12%–0.18%/年）',
     tiers: {
-      x1: { rent: 450, homePrice: 140_000, ownMaint: 105, food: 310, transport: 105, healthcare: 90, leisure: 175, eduReserve: 165 },
-      x2: { rent: 880, homePrice: 300_000, ownMaint: 180, food: 550, transport: 240, healthcare: 170, leisure: 470, eduReserve: 410 },
-      x35: { rent: 1_700, homePrice: 660_000, ownMaint: 330, food: 910, transport: 520, healthcare: 330, leisure: 1_080, eduReserve: 930 },
-      x7: { rent: 3_400, homePrice: 1_750_000, ownMaint: 740, food: 1_600, transport: 1_200, healthcare: 700, leisure: 2_550, eduReserve: 2_050 },
+      x1: { rent: 450, homePrice: 140_000, ownMaint: 105, food: 390, transport: 105, healthcare: 90, leisure: 175, eduReserve: 165 },
+      x2: { rent: 880, homePrice: 300_000, ownMaint: 180, food: 690, transport: 240, healthcare: 170, leisure: 470, eduReserve: 410 },
+      x35: { rent: 1_700, homePrice: 660_000, ownMaint: 330, food: 1_160, transport: 520, healthcare: 330, leisure: 1_080, eduReserve: 930 },
+      x7: { rent: 3_400, homePrice: 1_750_000, ownMaint: 740, food: 2_050, transport: 1_200, healthcare: 700, leisure: 2_550, eduReserve: 2_050 },
     },
   },
   japan: {
     defaultPropertyTaxPct: 0.35,
     propertyTaxNote: '日本固定资产税 + 都市计划税实际有效税率约 0.30%–0.40%/年',
     tiers: {
-      // Anchored to Tokyo (weak yen ~152 JPY/USD: 1x ~$2,860/mo ≈ ¥43.5万日元/月, NHI capped!)
-      x1: { rent: 1_180, homePrice: 340_000, ownMaint: 230, food: 660, transport: 160, healthcare: 170, leisure: 350, eduReserve: 340 },
-      x2: { rent: 2_050, homePrice: 650_000, ownMaint: 380, food: 1_080, transport: 340, healthcare: 270, leisure: 940, eduReserve: 880 },
-      x35: { rent: 3_650, homePrice: 1_380_000, ownMaint: 680, food: 1_720, transport: 840, healthcare: 480, leisure: 2_120, eduReserve: 1_880 },
-      x7: { rent: 7_400, homePrice: 3_500_000, ownMaint: 1_450, food: 3_050, transport: 2_150, healthcare: 920, leisure: 5_150, eduReserve: 4_250 },
+      // Anchored to Tokyo (152 JPY/USD: couple groceries + casual dining ~$700/mo at 1x, ~$1,280 at 2x)
+      x1: { rent: 1_180, homePrice: 340_000, ownMaint: 230, food: 700, transport: 160, healthcare: 170, leisure: 350, eduReserve: 340 },
+      x2: { rent: 2_050, homePrice: 650_000, ownMaint: 380, food: 1_280, transport: 340, healthcare: 270, leisure: 940, eduReserve: 880 },
+      x35: { rent: 3_650, homePrice: 1_380_000, ownMaint: 680, food: 2_150, transport: 840, healthcare: 480, leisure: 2_120, eduReserve: 1_880 },
+      x7: { rent: 7_400, homePrice: 3_500_000, ownMaint: 1_450, food: 3_900, transport: 2_150, healthcare: 920, leisure: 5_150, eduReserve: 4_250 },
     },
   },
   singapore: {
     defaultPropertyTaxPct: 0.25,
     propertyTaxNote: '新加坡自住房产税按年值累进（有效约 0.2%–0.4%，外籍购房 ABSD 另计）',
     tiers: {
-      // 1BR private Condo ~$2,650/mo, hawker+groceries ~$900, MRT ~$190, COE car jumps at 3.5x!
-      x1: { rent: 2_650, homePrice: 720_000, ownMaint: 340, food: 900, transport: 190, healthcare: 340, leisure: 600, eduReserve: 720 },
-      x2: { rent: 4_250, homePrice: 1_380_000, ownMaint: 540, food: 1_500, transport: 420, healthcare: 560, leisure: 1_480, eduReserve: 1_620 },
-      x35: { rent: 7_200, homePrice: 2_650_000, ownMaint: 980, food: 2_400, transport: 1_950, healthcare: 980, leisure: 3_250, eduReserve: 3_250 },
-      x7: { rent: 14_500, homePrice: 6_500_000, ownMaint: 2_100, food: 4_200, transport: 4_200, healthcare: 1_850, leisure: 7_800, eduReserve: 7_200 },
+      // Hawker centres keep 1x ~$920/mo; 2x (Cold Storage + 19% tax/svc restaurants) ~$1,680/mo
+      x1: { rent: 2_650, homePrice: 720_000, ownMaint: 340, food: 920, transport: 190, healthcare: 340, leisure: 600, eduReserve: 720 },
+      x2: { rent: 4_250, homePrice: 1_380_000, ownMaint: 540, food: 1_680, transport: 420, healthcare: 560, leisure: 1_480, eduReserve: 1_620 },
+      x35: { rent: 7_200, homePrice: 2_650_000, ownMaint: 980, food: 2_800, transport: 1_950, healthcare: 980, leisure: 3_250, eduReserve: 3_250 },
+      x7: { rent: 14_500, homePrice: 6_500_000, ownMaint: 2_100, food: 5_000, transport: 4_200, healthcare: 1_850, leisure: 7_800, eduReserve: 7_200 },
     },
   },
   usa: {
     defaultPropertyTaxPct: 1.15,
     propertyTaxNote: '美国各州房产税差异大（加州 ~1.18%、西雅图 ~1.02%、夏威夷 ~0.35%）',
     tiers: {
-      // Anchored to US coastal metro; RIGID healthcare insurance floor for retired couple ($1,200 -> $3,100)!
-      x1: { rent: 2_750, homePrice: 650_000, ownMaint: 500, food: 1_020, transport: 650, healthcare: 1_200, leisure: 660, eduReserve: 760 },
-      x2: { rent: 4_400, homePrice: 1_220_000, ownMaint: 800, food: 1_560, transport: 1_060, healthcare: 1_520, leisure: 1_820, eduReserve: 1_820 },
-      x35: { rent: 7_400, homePrice: 2_400_000, ownMaint: 1_420, food: 2_350, transport: 2_000, healthcare: 2_050, leisure: 4_150, eduReserve: 3_900 },
-      x7: { rent: 14_600, homePrice: 6_100_000, ownMaint: 3_050, food: 3_950, transport: 4_500, healthcare: 3_150, leisure: 10_000, eduReserve: 9_100 },
+      // 2025–2026 BLS/USDA + 8–9% tax & 20% tipping reality: NYC foodMult 1.25 -> $1,563 (1x), $2,625 (2x), $4,250 (3.5x)!
+      x1: { rent: 2_750, homePrice: 650_000, ownMaint: 500, food: 1_250, transport: 650, healthcare: 1_200, leisure: 660, eduReserve: 760 },
+      x2: { rent: 4_400, homePrice: 1_220_000, ownMaint: 800, food: 2_100, transport: 1_060, healthcare: 1_520, leisure: 1_820, eduReserve: 1_820 },
+      x35: { rent: 7_400, homePrice: 2_400_000, ownMaint: 1_420, food: 3_400, transport: 2_000, healthcare: 2_050, leisure: 4_150, eduReserve: 3_900 },
+      x7: { rent: 14_600, homePrice: 6_100_000, ownMaint: 3_050, food: 6_000, transport: 4_500, healthcare: 3_150, leisure: 10_000, eduReserve: 9_100 },
     },
   },
   canada: {
     defaultPropertyTaxPct: 0.32,
     propertyTaxNote: '温哥华基础地税率北美偏低（约 0.30%–0.35%/年，自住免空置税）',
     tiers: {
-      // Vancouver 2025–2026: 1BR ~$2,100 USD (C$2,900), BC MSP $0 premium + dental/vision ~$200 USD!
-      x1: { rent: 2_100, homePrice: 580_000, ownMaint: 410, food: 880, transport: 440, healthcare: 200, leisure: 650, eduReserve: 730 },
-      x2: { rent: 3_500, homePrice: 1_080_000, ownMaint: 660, food: 1_380, transport: 820, healthcare: 410, leisure: 1_620, eduReserve: 1_650 },
-      x35: { rent: 5_950, homePrice: 2_200_000, ownMaint: 1_180, food: 2_100, transport: 1_560, healthcare: 820, leisure: 3_550, eduReserve: 3_400 },
-      x7: { rent: 12_000, homePrice: 5_500_000, ownMaint: 2_450, food: 3_550, transport: 3_550, healthcare: 1_650, leisure: 8_500, eduReserve: 7_700 },
+      // Canadian post-inflation groceries + 15–18% restaurant tips
+      x1: { rent: 2_100, homePrice: 580_000, ownMaint: 410, food: 1_050, transport: 440, healthcare: 200, leisure: 650, eduReserve: 730 },
+      x2: { rent: 3_500, homePrice: 1_080_000, ownMaint: 660, food: 1_720, transport: 820, healthcare: 410, leisure: 1_620, eduReserve: 1_650 },
+      x35: { rent: 5_950, homePrice: 2_200_000, ownMaint: 1_180, food: 2_750, transport: 1_560, healthcare: 820, leisure: 3_550, eduReserve: 3_400 },
+      x7: { rent: 12_000, homePrice: 5_500_000, ownMaint: 2_450, food: 4_800, transport: 3_550, healthcare: 1_650, leisure: 8_500, eduReserve: 7_700 },
     },
   },
   australia: {
     defaultPropertyTaxPct: 0.2,
     propertyTaxNote: '澳洲自住房免征州土地税，仅需缴纳市政费 Council Rates（约 0.18%–0.24%）',
     tiers: {
-      // Anchored between Sydney & Melbourne; Medicare + basic private extras ~$230 USD/mo!
-      x1: { rent: 2_150, homePrice: 610_000, ownMaint: 410, food: 900, transport: 450, healthcare: 230, leisure: 680, eduReserve: 740 },
-      x2: { rent: 3_550, homePrice: 1_180_000, ownMaint: 680, food: 1_420, transport: 830, healthcare: 440, leisure: 1_680, eduReserve: 1_680 },
-      x35: { rent: 6_050, homePrice: 2_380_000, ownMaint: 1_200, food: 2_150, transport: 1_600, healthcare: 850, leisure: 3_700, eduReserve: 3_500 },
-      x7: { rent: 12_100, homePrice: 5_850_000, ownMaint: 2_500, food: 3_600, transport: 3_600, healthcare: 1_700, leisure: 8_800, eduReserve: 7_900 },
+      // Coles/Woolworths + cafe culture + high Aussie restaurant wages
+      x1: { rent: 2_150, homePrice: 610_000, ownMaint: 410, food: 1_080, transport: 450, healthcare: 230, leisure: 680, eduReserve: 740 },
+      x2: { rent: 3_550, homePrice: 1_180_000, ownMaint: 680, food: 1_760, transport: 830, healthcare: 440, leisure: 1_680, eduReserve: 1_680 },
+      x35: { rent: 6_050, homePrice: 2_380_000, ownMaint: 1_200, food: 2_850, transport: 1_600, healthcare: 850, leisure: 3_700, eduReserve: 3_500 },
+      x7: { rent: 12_100, homePrice: 5_850_000, ownMaint: 2_500, food: 5_000, transport: 3_600, healthcare: 1_700, leisure: 8_800, eduReserve: 7_900 },
     },
   },
   europe: {
     defaultPropertyTaxPct: 0.35,
     propertyTaxNote: '西欧市政房产税较温和（里斯本 IMI ~0.32%、巴塞罗那 IBI ~0.40%）',
     tiers: {
-      // Anchored to Lisbon/Barcelona Mediterranean level; Zurich overrides explicitly below!
-      x1: { rent: 1_250, homePrice: 350_000, ownMaint: 215, food: 570, transport: 145, healthcare: 115, leisure: 380, eduReserve: 350 },
-      x2: { rent: 2_050, homePrice: 650_000, ownMaint: 365, food: 950, transport: 330, healthcare: 220, leisure: 960, eduReserve: 860 },
-      x35: { rent: 3_550, homePrice: 1_360_000, ownMaint: 645, food: 1_530, transport: 800, healthcare: 440, leisure: 2_180, eduReserve: 1_820 },
-      x7: { rent: 7_100, homePrice: 3_400_000, ownMaint: 1_380, food: 2_720, transport: 2_050, healthcare: 900, leisure: 5_150, eduReserve: 4_050 },
+      // Anchored to Western/Mediterranean EU (Lisbon/Barcelona); Zurich & London use dedicated foodMult!
+      x1: { rent: 1_250, homePrice: 350_000, ownMaint: 215, food: 640, transport: 145, healthcare: 115, leisure: 380, eduReserve: 350 },
+      x2: { rent: 2_050, homePrice: 650_000, ownMaint: 365, food: 1_100, transport: 330, healthcare: 220, leisure: 960, eduReserve: 860 },
+      x35: { rent: 3_550, homePrice: 1_360_000, ownMaint: 645, food: 1_850, transport: 800, healthcare: 440, leisure: 2_180, eduReserve: 1_820 },
+      x7: { rent: 7_100, homePrice: 3_400_000, ownMaint: 1_380, food: 3_300, transport: 2_050, healthcare: 900, leisure: 5_150, eduReserve: 4_050 },
     },
   },
   uae: {
     defaultPropertyTaxPct: 0.0,
     propertyTaxNote: '迪拜 0% 年度房产税与个人所得税（仅支付社区物业服务费 Service Charge）',
     tiers: {
-      // Recalibrated to real 2025–2026 Dubai JVC/Business Bay 1BR ($1,600) & Marina 2BR ($2,850), 0% tax!
-      x1: { rent: 1_600, homePrice: 255_000, ownMaint: 350, food: 720, transport: 380, healthcare: 360, leisure: 540, eduReserve: 550 },
-      x2: { rent: 2_850, homePrice: 560_000, ownMaint: 620, food: 1_200, transport: 750, healthcare: 620, leisure: 1_400, eduReserve: 1_350 },
-      x35: { rent: 5_400, homePrice: 1_350_000, ownMaint: 1_200, food: 1_950, transport: 1_650, healthcare: 1_080, leisure: 3_400, eduReserve: 3_050 },
-      x7: { rent: 11_800, homePrice: 3_650_000, ownMaint: 2_600, food: 3_500, transport: 3_900, healthcare: 2_050, leisure: 8_400, eduReserve: 7_200 },
+      // Dubai relies heavily on imported groceries (Spinneys/Waitrose) + pricey dining out
+      x1: { rent: 1_600, homePrice: 255_000, ownMaint: 350, food: 920, transport: 380, healthcare: 360, leisure: 540, eduReserve: 550 },
+      x2: { rent: 2_850, homePrice: 560_000, ownMaint: 620, food: 1_620, transport: 750, healthcare: 620, leisure: 1_400, eduReserve: 1_350 },
+      x35: { rent: 5_400, homePrice: 1_350_000, ownMaint: 1_200, food: 2_750, transport: 1_650, healthcare: 1_080, leisure: 3_400, eduReserve: 3_050 },
+      x7: { rent: 11_800, homePrice: 3_650_000, ownMaint: 2_600, food: 4_900, transport: 3_900, healthcare: 2_050, leisure: 8_400, eduReserve: 7_200 },
     },
   },
 }
@@ -215,7 +215,8 @@ const COUNTRY_ECONOMICS: Record<string, CountryEconomicModel> = {
 interface CityEconomicModifier {
   rentMult: number
   homePriceMult: number
-  livingMult: number // applies to food/transport/leisure/eduReserve
+  livingMult: number // applies to leisure/eduReserve (and fallback for food/transport)
+  foodMult?: number // city-specific dining & grocery multiplier (e.g. NYC 1.25, Zurich 2.40, HK 2.95)
   transportMult?: number // city-specific transit override (e.g. NYC subway << US car!)
   healthMult?: number // healthcare is mostly national, overridden only where distinct
   healthOverride?: Record<LifestyleTierId, number> // exact monthly USD override (e.g. Zurich KVG!)
@@ -225,16 +226,17 @@ interface CityEconomicModifier {
 
 const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
   // Thailand
-  chiangmai: { rentMult: 0.9, homePriceMult: 0.95, livingMult: 0.92 },
-  phuket: { rentMult: 1.25, homePriceMult: 1.42, livingMult: 1.15 },
-  bangkok: { rentMult: 1.38, homePriceMult: 1.32, livingMult: 1.24 },
+  chiangmai: { rentMult: 0.9, homePriceMult: 0.95, livingMult: 0.92, foodMult: 0.92 },
+  phuket: { rentMult: 1.25, homePriceMult: 1.42, livingMult: 1.15, foodMult: 1.25 },
+  bangkok: { rentMult: 1.38, homePriceMult: 1.32, livingMult: 1.24, foodMult: 1.2 },
   // Indonesia
-  bali: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0 },
+  bali: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0, foodMult: 1.0 },
   // China (anchored to Chengdu; covers Tier-1, New Tier-1, provincial capitals, HK & Taipei!)
   shanghai: {
     rentMult: 2.15,
     homePriceMult: 2.75,
     livingMult: 1.35,
+    foodMult: 1.48,
     transportMult: 1.18,
     healthMult: 1.2,
     propertyTaxPct: 0.0,
@@ -244,6 +246,7 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 2.05,
     homePriceMult: 2.65,
     livingMult: 1.32,
+    foodMult: 1.4,
     transportMult: 1.15,
     healthMult: 1.15,
     propertyTaxPct: 0.0,
@@ -253,6 +256,7 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 1.92,
     homePriceMult: 2.45,
     livingMult: 1.28,
+    foodMult: 1.38,
     transportMult: 1.12,
     healthMult: 1.15,
     propertyTaxPct: 0.0,
@@ -262,6 +266,7 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 5.5,
     homePriceMult: 4.5,
     livingMult: 2.35,
+    foodMult: 2.95,
     transportMult: 1.8,
     healthOverride: { x1: 260, x2: 480, x35: 900, x7: 1_750 },
     propertyTaxPct: 0.22,
@@ -271,34 +276,36 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 1.95,
     homePriceMult: 2.45,
     livingMult: 1.48,
+    foodMult: 1.75,
     transportMult: 1.2,
     healthOverride: { x1: 110, x2: 195, x35: 380, x7: 780 },
     propertyTaxPct: 0.18,
     propertyTaxNote: '台北自用住宅房屋税 + 地价税有效税率极低（约 0.15%–0.22%/年）',
   },
-  hangzhou: { rentMult: 1.38, homePriceMult: 1.65, livingMult: 1.14, healthMult: 1.05 },
-  chengdu: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0, healthMult: 1.0 },
-  kunming: { rentMult: 0.72, homePriceMult: 0.75, livingMult: 0.85, healthMult: 0.95 },
-  xiamen: { rentMult: 1.12, homePriceMult: 1.5, livingMult: 1.06, healthMult: 1.02 },
-  sanya: { rentMult: 1.04, homePriceMult: 1.08, livingMult: 1.0, healthMult: 1.0 },
-  dali: { rentMult: 0.74, homePriceMult: 0.74, livingMult: 0.82, healthMult: 0.95 },
-  zhengzhou: { rentMult: 0.68, homePriceMult: 0.72, livingMult: 0.84, healthMult: 0.95 },
-  nanchang: { rentMult: 0.62, homePriceMult: 0.66, livingMult: 0.82, healthMult: 0.92 },
+  hangzhou: { rentMult: 1.38, homePriceMult: 1.65, livingMult: 1.14, foodMult: 1.15, healthMult: 1.05 },
+  chengdu: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0, foodMult: 1.0, healthMult: 1.0 },
+  kunming: { rentMult: 0.72, homePriceMult: 0.75, livingMult: 0.85, foodMult: 0.85, healthMult: 0.95 },
+  xiamen: { rentMult: 1.12, homePriceMult: 1.5, livingMult: 1.06, foodMult: 1.08, healthMult: 1.02 },
+  sanya: { rentMult: 1.04, homePriceMult: 1.08, livingMult: 1.0, foodMult: 1.05, healthMult: 1.0 },
+  dali: { rentMult: 0.74, homePriceMult: 0.74, livingMult: 0.82, foodMult: 0.82, healthMult: 0.95 },
+  zhengzhou: { rentMult: 0.68, homePriceMult: 0.72, livingMult: 0.84, foodMult: 0.82, healthMult: 0.95 },
+  nanchang: { rentMult: 0.62, homePriceMult: 0.66, livingMult: 0.82, foodMult: 0.8, healthMult: 0.92 },
   // Malaysia
-  kl: { rentMult: 1.12, homePriceMult: 1.12, livingMult: 1.08 },
-  penang: { rentMult: 0.86, homePriceMult: 0.84, livingMult: 0.88, propertyTaxPct: 0.12 },
+  kl: { rentMult: 1.12, homePriceMult: 1.12, livingMult: 1.08, foodMult: 1.1 },
+  penang: { rentMult: 0.86, homePriceMult: 0.84, livingMult: 0.88, foodMult: 0.86, propertyTaxPct: 0.12 },
   // Japan (anchored to Tokyo)
-  tokyo: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0, healthMult: 1.0 },
-  osaka: { rentMult: 0.72, homePriceMult: 0.7, livingMult: 0.88, healthMult: 0.96 },
-  kyoto: { rentMult: 0.74, homePriceMult: 0.74, livingMult: 0.86, healthMult: 0.95 },
-  okinawa: { rentMult: 0.65, homePriceMult: 0.62, livingMult: 0.8, healthMult: 0.92 },
+  tokyo: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0, foodMult: 1.0, healthMult: 1.0 },
+  osaka: { rentMult: 0.72, homePriceMult: 0.7, livingMult: 0.88, foodMult: 0.88, healthMult: 0.96 },
+  kyoto: { rentMult: 0.74, homePriceMult: 0.74, livingMult: 0.86, foodMult: 0.88, healthMult: 0.95 },
+  okinawa: { rentMult: 0.65, homePriceMult: 0.62, livingMult: 0.8, foodMult: 0.82, healthMult: 0.92 },
   // Singapore
-  singapore: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0 },
-  // USA (anchored to coastal US metro; SF/NYC high rent, LA/Seattle/Honolulu/Austin realistic!)
+  singapore: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0, foodMult: 1.0 },
+  // USA (anchored to coastal US metro; NYC/SF/Honolulu reflect real groceries + 8.875% tax + 20% tips!)
   sf: {
     rentMult: 1.25,
     homePriceMult: 1.26,
     livingMult: 1.08,
+    foodMult: 1.2,
     healthMult: 1.05,
     propertyTaxPct: 1.18,
     propertyTaxNote: '加州 Prop 13 锁定购入价税基（约 1.15%–1.22%，年涨幅上限 2%）',
@@ -307,6 +314,7 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 0.98,
     homePriceMult: 1.08,
     livingMult: 1.04,
+    foodMult: 1.08,
     healthMult: 1.02,
     propertyTaxPct: 1.18,
     propertyTaxNote: '洛杉矶适用加州 Prop 13 税制（购入价约 1.18%，年涨幅封顶 2%）',
@@ -315,6 +323,7 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 0.88,
     homePriceMult: 0.94,
     livingMult: 1.02,
+    foodMult: 1.08,
     healthMult: 1.0,
     propertyTaxPct: 1.02,
     propertyTaxNote: '华盛顿州 King County 约 1.02% 房产税，享 0% 州个人所得税',
@@ -323,6 +332,7 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 1.28,
     homePriceMult: 1.2,
     livingMult: 1.1,
+    foodMult: 1.25, // Manhattan groceries + 8.875% tax + 20% restaurant tips!
     transportMult: 0.52, // NYC subway + walking replaces car ownership at 1x–2x!
     healthMult: 1.08,
     propertyTaxPct: 1.15,
@@ -332,6 +342,7 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 0.68,
     homePriceMult: 0.68,
     livingMult: 0.92,
+    foodMult: 0.9,
     healthMult: 0.95,
     propertyTaxPct: 1.88,
     propertyTaxNote: '德州享 0% 州个人所得税，但奥斯汀房产税率较高（约 1.8%–2.0%/年）',
@@ -340,28 +351,31 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 0.92,
     homePriceMult: 0.98,
     livingMult: 1.08,
+    foodMult: 1.28, // Island shipping pushes groceries & dining +25–30% over mainland!
     healthMult: 0.96,
     propertyTaxPct: 0.35,
     propertyTaxNote: '夏威夷自住房房产税全美最低之一（仅约 0.35%/年！）',
   },
   // Canada
-  vancouver: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0 },
+  vancouver: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0, foodMult: 1.03 },
   toronto: {
     rentMult: 0.94,
     homePriceMult: 0.92,
     livingMult: 0.98,
+    foodMult: 0.98,
     healthMult: 1.0,
     propertyTaxPct: 0.68,
     propertyTaxNote: '多伦多市政房产税约 0.65%–0.72%/年，安省 OHIP 全民免费基础医疗',
   },
   // Australia
-  sydney: { rentMult: 1.1, homePriceMult: 1.1, livingMult: 1.05 },
-  melbourne: { rentMult: 0.88, homePriceMult: 0.86, livingMult: 0.95, propertyTaxPct: 0.22 },
+  sydney: { rentMult: 1.1, homePriceMult: 1.1, livingMult: 1.05, foodMult: 1.08 },
+  melbourne: { rentMult: 0.88, homePriceMult: 0.86, livingMult: 0.95, foodMult: 0.96, propertyTaxPct: 0.22 },
   // Europe (Lisbon/Barcelona/Athens + London + Zurich!)
   lisbon: {
     rentMult: 0.95,
     homePriceMult: 0.94,
     livingMult: 0.92,
+    foodMult: 0.96,
     healthMult: 0.95,
     propertyTaxPct: 0.32,
     propertyTaxNote: '葡萄牙 IMI 市政房产税约 0.30%–0.45%/年（高价豪宅另含 AIMI）',
@@ -370,6 +384,7 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 1.1,
     homePriceMult: 1.1,
     livingMult: 1.05,
+    foodMult: 1.05,
     healthMult: 1.0,
     propertyTaxPct: 0.4,
     propertyTaxNote: '西班牙巴塞罗那 IBI 市政房产税约 0.35%–0.45%/年',
@@ -378,6 +393,7 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 0.56,
     homePriceMult: 0.62,
     livingMult: 0.76,
+    foodMult: 0.8,
     healthMult: 0.88,
     propertyTaxPct: 0.25,
     propertyTaxNote: '希腊年度房产税 ENFIA 温和（约 0.20%–0.30%/年）',
@@ -386,6 +402,7 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 2.15,
     homePriceMult: 2.1,
     livingMult: 1.72,
+    foodMult: 1.65, // Competitive UK groceries + pricey central London dining/12.5% service charge
     healthOverride: { x1: 160, x2: 340, x35: 720, x7: 1_550 },
     propertyTaxPct: 0.3,
     propertyTaxNote: '英国无美式按市值高房产税，仅缴市政税 Council Tax（折算约 0.25%–0.35%）',
@@ -394,12 +411,13 @@ const CITY_MODIFIERS: Record<string, CityEconomicModifier> = {
     rentMult: 2.15,
     homePriceMult: 3.0,
     livingMult: 2.0,
+    foodMult: 2.4, // World #1 priciest dining & groceries (CHF 110–140 casual dinner for 2!)
     healthOverride: { x1: 860, x2: 1_220, x35: 1_880, x7: 2_950 }, // Rigid Swiss mandatory KVG!
     propertyTaxPct: 0.25,
     propertyTaxNote: '苏黎世无高额房产税（综合地税/维护折算约 0.20%–0.35%）',
   },
   // UAE
-  dubai: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0 },
+  dubai: { rentMult: 1.0, homePriceMult: 1.0, livingMult: 1.0, foodMult: 1.0 },
 }
 
 export function getCityBaseAnnualUsd(countryId: string, cityId: string): number {
@@ -1571,7 +1589,8 @@ export function buildMonthlyBudgetPlan(params: {
   const baseRentMonthly = Math.round(base.rent * mod.rentMult * ratio)
   const baseHomePrice = Math.round((base.homePrice * mod.homePriceMult * ratio) / 5000) * 5000
   const baseOwnMaintMonthly = Math.round(base.ownMaint * mod.rentMult * ratio)
-  const baseFoodMonthly = Math.round(base.food * mod.livingMult * ratio)
+  const fMult = mod.foodMult ?? mod.livingMult
+  const baseFoodMonthly = Math.round(base.food * fMult * ratio)
   const tMult = mod.transportMult ?? mod.livingMult
   const baseTransportMonthly = Math.round(base.transport * tMult * ratio)
   // Healthcare is sticky/rigid per country — does NOT scale aggressively with discretionary budget ratio!
