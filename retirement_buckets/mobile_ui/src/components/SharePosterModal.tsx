@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Check, Copy, Download, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import {
   ASSET_FRIENDLY,
   type CitySpec,
@@ -58,8 +58,6 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [dataUrl, setDataUrl] = useState<string>('')
-  const [copied, setCopied] = useState(false)
-  const [saved, setSaved] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -249,100 +247,21 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
 
   if (!open) return null
 
-  const holdingsText = Object.entries(effectiveWeights)
-    .filter(([, w]) => w >= 0.005)
-    .sort((a, b) => b[1] - a[1])
-    .map(([tk, w]) => `${ASSET_FRIENDLY[tk]?.short || tk} ${Math.round(w * 100)}%`)
-    .join(' + ')
-
-  const shareText = `🛂 AGI 来了，你准备好退休了吗？
-🌍 我要在 ${country.flag}${city.name} 退休！
-🧺 我的永续退休持仓：${holdingsText}
-📈 2000–2026 历史回测：领完生活费、扣完通胀后仍年化 +${(blendedCagr * 100).toFixed(1)}%，18个滚动周期全扛住！
-🔥 努力吧少年！来测测你的退休护照～`
-
-  const handleCopyText = async () => {
-    try {
-      await navigator.clipboard.writeText(shareText)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setCopied(false)
-    }
-  }
-
-  const handleDownload = async () => {
-    const canvas = canvasRef.current
-    const safeCity = city.name.replace(/[/\\:*?"<>|]/g, '-')
-    const filename = `退休护照-${safeCity}.png`
-
-    const triggerBlobDownload = (blob: Blob) => {
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = filename
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      setTimeout(() => URL.revokeObjectURL(url), 2000)
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2200)
-    }
-
-    if (canvas && canvas.toBlob) {
-      canvas.toBlob(async (blob) => {
-        if (!blob) return
-        // On iOS/Android mobile browsers that support native file sharing, offer Save-to-Photos / Share sheet directly
-        try {
-          const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
-          const file = new File([blob], filename, { type: 'image/png' })
-          if (
-            isMobile &&
-            typeof navigator.canShare === 'function' &&
-            navigator.canShare({ files: [file] })
-          ) {
-            await navigator.share({
-              files: [file],
-              title: `退休护照 · ${city.name}`,
-              text: shareText,
-            })
-            setSaved(true)
-            setTimeout(() => setSaved(false), 2200)
-            return
-          }
-        } catch {
-          // User cancelled share sheet or browser rejected; fall through to direct file download
-        }
-        triggerBlobDownload(blob)
-      }, 'image/png')
-      return
-    }
-
-    if (!dataUrl) return
-    const a = document.createElement('a')
-    a.href = dataUrl
-    a.download = filename
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2200)
-  }
-
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 backdrop-blur-md p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[390px] rounded-3xl bg-slate-900/95 border border-white/15 p-4 shadow-2xl space-y-3 max-h-[92vh] overflow-y-auto text-white"
+        className="w-full max-w-[390px] rounded-3xl bg-slate-900/95 border border-white/15 p-3.5 shadow-2xl space-y-3 max-h-[94dvh] overflow-y-auto text-white"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between">
-          <div className="text-sm font-black">📸 你的专属风景退休护照</div>
+        <div className="flex items-center justify-between px-0.5">
+          <div className="text-sm font-black">📸 你的专属退休护照</div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="关闭海报"
             className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center text-white"
           >
             <X className="w-4 h-4" />
@@ -354,31 +273,18 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
           <img
             src={dataUrl}
             alt="退休护照分享海报"
-            className="w-full rounded-2xl border border-white/15 shadow-xl"
+            style={{
+              WebkitTouchCallout: 'default',
+              WebkitUserSelect: 'auto',
+              userSelect: 'auto',
+            }}
+            className="w-full max-h-[76dvh] object-contain rounded-2xl border border-white/15 shadow-xl"
           />
         )}
 
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={handleDownload}
-            className="flex items-center justify-center gap-1.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white py-3 text-xs font-black active:scale-95 transition-transform"
-          >
-            {saved ? <Check className="w-4 h-4 text-white" /> : <Download className="w-4 h-4" />}
-            {saved ? '已保存高清图' : '下载高清图片'}
-          </button>
-          <button
-            type="button"
-            onClick={handleCopyText}
-            className="flex items-center justify-center gap-1.5 rounded-full bg-white/15 border border-white/20 text-white py-3 text-xs font-extrabold active:scale-95 transition-transform"
-          >
-            {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-            {copied ? '已复制文案' : '复制战绩文案'}
-          </button>
+        <div className="rounded-full bg-white/10 border border-white/15 py-2.5 px-4 text-center text-xs font-extrabold text-amber-200 tracking-wide">
+          👆 长按上方照片保存至相册
         </div>
-        <p className="text-center text-[11px] text-slate-400">
-          电脑端一键下载 PNG；手机端也可长按上方图片直接存入相册
-        </p>
       </div>
     </div>
   )
