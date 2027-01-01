@@ -252,6 +252,9 @@ export interface UsTaxBreakdown {
   netAnnualUsd: number
   grossAnnualUsd: number
   totalTaxUsd: number
+  livingTaxUsd: number
+  extraDivTaxUsd: number
+  extraAnnualTaxDrag: number
   federalTaxUsd: number
   niitTaxUsd: number
   stateLocalTaxUsd: number
@@ -269,6 +272,8 @@ export function computeUsRetirementTax(params: {
   minMultiple: number
   effectiveWeights: Record<string, number>
   b2Weights: Record<string, number>
+  extraRatio?: number
+  surplusWeights?: Record<string, number>
   filingStatus: UsFilingStatus
 }): UsTaxBreakdown {
   const {
@@ -278,6 +283,8 @@ export function computeUsRetirementTax(params: {
     minMultiple,
     effectiveWeights,
     b2Weights,
+    extraRatio = 0,
+    surplusWeights = {},
     filingStatus,
   } = params
 
@@ -290,6 +297,9 @@ export function computeUsRetirementTax(params: {
       netAnnualUsd,
       grossAnnualUsd: netAnnualUsd,
       totalTaxUsd: 0,
+      livingTaxUsd: 0,
+      extraDivTaxUsd: 0,
+      extraAnnualTaxDrag: 0,
       federalTaxUsd: 0,
       niitTaxUsd: 0,
       stateLocalTaxUsd: 0,
@@ -318,15 +328,39 @@ export function computeUsRetirementTax(params: {
     rocY += y * spec.rocShare
   }
   const totalCashDivY = ordDivY + treasY + qualDivY + rocY
+
+  // Exact dividend yield components per $1 of extra investment capital (100% ordinary taxable account!)
+  let extraOrdY = 0
+  let extraTreasY = 0
+  let extraQualY = 0
+  let extraRocY = 0
+  for (const [tk, w] of Object.entries(surplusWeights)) {
+    const spec = ASSET_TAX_SPECS[tk]
+    if (!spec || w <= 0) continue
+    const y = w * spec.yieldPct
+    extraOrdY += y * spec.ordShare
+    extraTreasY += y * spec.treasuryShare
+    extraQualY += y * spec.qualShare
+    extraRocY += y * spec.rocShare
+  }
+  const extraCashDivY = extraOrdY + extraTreasY + extraQualY + extraRocY
+
   const b2Sum = Object.values(b2Weights).reduce((a, b) => a + b, 0) || 1
   const gldShareInB2 = (b2Weights.GLD || 0) / b2Sum
 
-  // Fixed-point iteration solves exact gross withdrawal = net living expenses + tax(gross)
+  // Fixed-point iteration solves exact combined Form 1040 tax across Base + Extra in one taxable brokerage account:
+  // - Base living bucket funds after-tax living expenses + its pro-rata share of combined 1040 tax
+  // - Extra rocket bucket's dividends stack on the same 1040 return; its tax share is paid from its own cash dividends
+  const safeExtraRatio = Math.max(0, extraRatio)
   let gross = netAnnualUsd
   let federalTaxUsd = 0
   let niitTaxUsd = 0
   let stateLocalTaxUsd = 0
   let totalTaxUsd = 0
+  let livingTaxUsd = 0
+  let extraDivTaxUsd = 0
+  let extraCashDivUsd = 0
+  let finalExtraCap = 0
   let ordinaryDivUsd = 0
   let qualifiedDivUsd = 0
   let sellGainUsd = 0
@@ -336,13 +370,24 @@ export function computeUsRetirementTax(params: {
   const fedLtcgBrackets = FED_LTCG_BRACKETS[filingStatus]
   const niitThreshold = NIIT_THRESHOLD[filingStatus]
 
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 20; i++) {
     const baseCap = gross * minMultiple
-    const ordInc = baseCap * (ordDivY + treasY)
-    const treasInc = baseCap * treasY
-    const qualInc = baseCap * qualDivY
-    const cashDiv = baseCap * totalCashDivY
-    const sellProceeds = Math.max(0, gross - cashDiv)
+    const extraCap = baseCap * safeExtraRatio
+
+    const baseOrdInc = baseCap * (ordDivY + treasY)
+    const extraOrdInc = extraCap * (extraOrdY + extraTreasY)
+    const ordInc = baseOrdInc + extraOrdInc
+
+    const treasInc = baseCap * treasY + extraCap * extraTreasY
+
+    const baseQualInc = baseCap * qualDivY
+    const extraQualInc = extraCap * extraQualY
+    const qualInc = baseQualInc + extraQualInc
+
+    const baseCashDiv = baseCap * totalCashDivY
+    extraCashDivUsd = extraCap * extraCashDivY
+
+    const sellProceeds = Math.max(0, gross - baseCashDiv)
     const totalSellGain = sellProceeds * STEADY_STATE_SELL_GAIN_RATIO
     const ltcgStd = totalSellGain * (1 - gldShareInB2)
     const ltcgGold = totalSellGain * gldShareInB2
@@ -383,8 +428,9 @@ export function computeUsRetirementTax(params: {
       stTax = Math.max(0, totalSellGain - 270_000) * 0.07
     } else if (profile.stateCode === 'HI') {
       const hiDed = filingStatus === 'mfj' ? 8_800 : 4_400
-      const hiOrdBase = Math.max(0, baseCap * ordDivY + qualInc - hiDed)
-      const hiRemDed = Math.max(0, hiDed - (baseCap * ordDivY + qualInc))
+      const hiOrdNonTreas = Math.max(0, ordInc - treasInc)
+      const hiOrdBase = Math.max(0, hiOrdNonTreas + qualInc - hiDed)
+      const hiRemDed = Math.max(0, hiDed - (hiOrdNonTreas + qualInc))
       const hiLtcgTaxable = Math.max(0, totalSellGain - hiRemDed)
       const hiOrdTax = calcProgressiveTax(hiOrdBase, HI_BRACKETS[filingStatus])
       const hiLtcgAtOrd =
@@ -398,11 +444,19 @@ export function computeUsRetirementTax(params: {
     niitTaxUsd = niit
     stateLocalTaxUsd = stTax
     totalTaxUsd = federalTaxUsd + niitTaxUsd + stateLocalTaxUsd
+
+    // Pro-rata allocation of combined 1040 tax between Base Living taxable income and Extra Rocket dividend income
+    const baseTaxableInc = baseOrdInc + baseQualInc + totalSellGain
+    const extraTaxableInc = extraOrdInc + extraQualInc
+    const denomTaxable = Math.max(baseTaxableInc + extraTaxableInc, 1e-6)
+    livingTaxUsd = totalTaxUsd * (baseTaxableInc / denomTaxable)
+    extraDivTaxUsd = totalTaxUsd - livingTaxUsd
+    finalExtraCap = extraCap
     ordinaryDivUsd = ordInc
     qualifiedDivUsd = qualInc
     sellGainUsd = totalSellGain
 
-    const nextGross = netAnnualUsd + totalTaxUsd
+    const nextGross = netAnnualUsd + livingTaxUsd
     if (Math.abs(nextGross - gross) < 0.5) {
       gross = nextGross
       break
@@ -411,7 +465,10 @@ export function computeUsRetirementTax(params: {
   }
 
   const grossRounded = Math.round(gross)
-  const taxRounded = Math.round(totalTaxUsd)
+  const totalTaxRounded = Math.round(totalTaxUsd)
+  const livingTaxRounded = Math.round(livingTaxUsd)
+  const extraTaxRounded = Math.round(extraDivTaxUsd)
+  const totalCashDenom = Math.max(grossRounded + extraCashDivUsd, 1)
 
   return {
     isApplicable: true,
@@ -420,12 +477,15 @@ export function computeUsRetirementTax(params: {
     stateNote: profile.stateNote,
     netAnnualUsd,
     grossAnnualUsd: grossRounded,
-    totalTaxUsd: taxRounded,
+    totalTaxUsd: totalTaxRounded,
+    livingTaxUsd: livingTaxRounded,
+    extraDivTaxUsd: extraTaxRounded,
+    extraAnnualTaxDrag: finalExtraCap > 0 ? extraDivTaxUsd / finalExtraCap : 0,
     federalTaxUsd: Math.round(federalTaxUsd + niitTaxUsd),
     niitTaxUsd: Math.round(niitTaxUsd),
     stateLocalTaxUsd: Math.round(stateLocalTaxUsd),
-    effectiveRateOnGross: grossRounded > 0 ? taxRounded / grossRounded : 0,
-    taxGrossUpCapitalUsd: Math.round(taxRounded * minMultiple),
+    effectiveRateOnGross: totalTaxRounded / totalCashDenom,
+    taxGrossUpCapitalUsd: Math.round(livingTaxRounded * minMultiple),
     ordinaryDivUsd: Math.round(ordinaryDivUsd),
     qualifiedDivUsd: Math.round(qualifiedDivUsd),
     sellGainUsd: Math.round(sellGainUsd),

@@ -329,12 +329,14 @@ export default function App() {
         minMultiple: recScheme.min_multiple,
         effectiveWeights: recScheme.effective_weights,
         b2Weights: recScheme.b2_weights,
+        extraRatio,
+        surplusWeights: recScheme.surplus_model.surplus_weights,
         filingStatus: usFilingStatus,
       }),
-    [country.id, city.id, annualUsd, recScheme, usFilingStatus]
+    [country.id, city.id, annualUsd, recScheme, extraRatio, usFilingStatus]
   )
 
-  // Gross annual withdrawal needed from the portfolio: equals after-tax living expenses + annual US investment tax
+  // Gross annual withdrawal needed from living bucket: equals after-tax living expenses + living-bucket 1040 tax share
   const grossWithdrawalUsd = usTax.isApplicable ? usTax.grossAnnualUsd : annualUsd
   const baseCapUsd = recScheme.min_multiple * grossWithdrawalUsd
   const extraUsd = useMemo(
@@ -349,15 +351,19 @@ export default function App() {
     const sm = recScheme.surplus_model
     const totalStart = baseCapUsd + extraUsd
     const h2000 = Math.max(sm.horizon_years, 1)
+    // In a 100% ordinary taxable US brokerage account, annual tax on extra bucket's dividends drags its compounding
+    const annualDragKeep = Math.max(1 - usTax.extraAnnualTaxDrag, 0.5)
+    const netSurplusEndRatio = sm.surplus_2000_end_ratio * Math.pow(annualDragKeep, h2000)
 
     const baseEnd2000 = baseCapUsd * sm.base_2000_end_ratio
-    const surpEnd2000 = extraUsd * sm.surplus_2000_end_ratio
+    const surpEnd2000 = extraUsd * netSurplusEndRatio
     const totalEnd2000 = baseEnd2000 + surpEnd2000
     const blended2000Cagr =
       Math.pow(Math.max(totalEnd2000 / Math.max(totalStart, 1), 1e-6), 1 / h2000) - 1
 
     const cohortRows = (sm.cohorts || []).map((c) => {
-      const endVal = baseCapUsd * c.b + extraUsd * c.s
+      const cohortSurpMult = c.s * Math.pow(annualDragKeep, Math.max(c.h, 1))
+      const endVal = baseCapUsd * c.b + extraUsd * cohortSurpMult
       const mult = Math.max(endVal / Math.max(totalStart, 1), 1e-6)
       const cagr = Math.pow(mult, 1 / Math.max(c.h, 1)) - 1
       return { year: c.y, mult, cagr, endVal }
@@ -375,12 +381,12 @@ export default function App() {
       endMultiple: totalEnd2000 / Math.max(totalStart, 1),
       blended2000Cagr,
       avgBlendedCagr,
-      surplusAvgCagr: sm.surplus_avg_real_cagr,
+      surplusAvgCagr: Math.max(sm.surplus_avg_real_cagr - usTax.extraAnnualTaxDrag, 0),
       surplusWeights: sm.surplus_weights,
-      surplusEndRatio: sm.surplus_2000_end_ratio,
+      surplusEndRatio: netSurplusEndRatio,
       cohortRows,
     }
-  }, [recScheme, baseCapUsd, extraUsd])
+  }, [recScheme, baseCapUsd, extraUsd, usTax.extraAnnualTaxDrag])
 
   const personaTitle = useMemo(
     () => getPersonaTitle(city.name, tierId),
@@ -1155,7 +1161,7 @@ export default function App() {
                   <div className="mt-2.5 rounded-2xl bg-sky-400/10 border border-sky-300/30 px-3.5 py-2.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-black text-sky-200 truncate">
-                        🧾 美国分红与利得税已计入 · {usTax.stateLabel}
+                        🧾 美国普通账户投资税 · {usTax.stateLabel}
                       </span>
                       <div className="inline-flex rounded-full bg-black/45 border border-white/15 p-0.5 text-[10px] font-extrabold shrink-0">
                         <button
@@ -1215,7 +1221,7 @@ export default function App() {
                     </div>
 
                     <div className="text-[10px] text-slate-300/90 leading-snug">
-                      {usTax.stateNote}；含 BDC 普通分红按联邦累进税、合格股息与卖出增值按 LTCG（45% 稳态增值比）及超额 3.8% NIIT。
+                      按 100% 普通应税账户（含额外仓 BDC 分红合并报税）测算：{usTax.stateNote}；含 BDC 普通分红按联邦累进税、合格股息与卖出增值按 LTCG（45% 稳态增值比）及超额 3.8% NIIT。
                     </div>
                   </div>
                 )}
@@ -1681,7 +1687,7 @@ export default function App() {
                     <p>• 2000–2026 真实美股与通胀历史数据，生活费按房租与美联储 PCE 取较高值自动调高。</p>
                     {usTax.isApplicable && (
                       <p>
-                        • 美国税务按 2025/2026 联邦累进税率、合格股息/LTCG（0%/15%/20%）、超额 3.8% NIIT 及各州/市税（加州 1%–13.3%、纽约州+纽约市、华州/德州 0% 州税、夏威夷州税）反推税前提取与所需本金；BDC 分红按普通收入计税，短债 SGOV 利息免州税，卖出稳健资产按 45% 稳态资本利得比例测算（黄金 GLD 联邦最高 28%）。
+                        • 美国税务按 100% 普通应税账户合并申报 2025/2026 联邦累进税率、合格股息/LTCG（0%/15%/20%）、超额 3.8% NIIT 及各州/市税（加州 1%–13.3%、纽约州+纽约市、华州/德州 0% 州税、夏威夷州税）；生活费仓位税负已反推计入所需本金，额外投资仓位分红税已从其复利年化中扣除；BDC 分红按普通收入计税，短债 SGOV 利息免州税，卖出稳健资产按 45% 稳态资本利得比例测算（黄金 GLD 联邦最高 28%）。
                       </p>
                     )}
                   </div>
