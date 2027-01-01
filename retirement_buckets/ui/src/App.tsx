@@ -357,6 +357,48 @@ export default function App() {
     }
   }, [activeScheme, baseData, basePayload, actualCapitalUsd, selectedTickers, optMaxSingle, surplusUncapped])
 
+  // Broadcast live active retirement portfolio to parent suite (税收规划 1-click import)
+  useEffect(() => {
+    if (!activeScheme || !baseData || !activeScheme.min_capital_usd) return
+    const baseCap = activeScheme.min_capital_usd
+    const b1Share = activeScheme.b1_init_share
+    const b2Share = Math.max(0, 1 - b1Share)
+    const usdByTicker: Record<string, number> = {}
+    for (const [tk, w] of Object.entries(activeScheme.b1_weights || {})) {
+      usdByTicker[tk] = (usdByTicker[tk] || 0) + baseCap * b1Share * w
+    }
+    for (const [tk, w] of Object.entries(activeScheme.b2_weights || {})) {
+      usdByTicker[tk] = (usdByTicker[tk] || 0) + baseCap * b2Share * w
+    }
+    let totalCap = baseCap
+    if (surplusData && surplusData.surplus_usd > 500 && surplusData.surplus_weights) {
+      totalCap += surplusData.surplus_usd
+      for (const [tk, w] of Object.entries(surplusData.surplus_weights)) {
+        usdByTicker[tk] = (usdByTicker[tk] || 0) + surplusData.surplus_usd * w
+      }
+    }
+    const weights: Record<string, number> = {}
+    for (const [tk, u] of Object.entries(usdByTicker)) {
+      if (u > 100 && totalCap > 0) weights[tk] = u / totalCap
+    }
+    const payload = {
+      source: '退休永续 · 实时方案',
+      schemeName: activeScheme.short_name || activeScheme.name,
+      totalCapitalUsd: Math.round(totalCap),
+      annualExpenseUsd: Math.round(baseData.expense.annual_expense_usd),
+      weights,
+      updatedAt: Date.now(),
+    }
+    try {
+      window.localStorage.setItem('ark_retirement_portfolio_v1', JSON.stringify(payload))
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'ARK_RETIREMENT_PORTFOLIO_SYNC', payload }, '*')
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [activeScheme, baseData, surplusData])
+
   const base6040 = useMemo(() => baseData?.schemes.find((s) => s.id === 'baseline_6040') || null, [baseData])
   const baseSpy = useMemo(() => baseData?.schemes.find((s) => s.id === 'baseline_spy') || null, [baseData])
   const baseQqq = useMemo(() => baseData?.schemes.find((s) => s.id === 'baseline_qqq') || null, [baseData])

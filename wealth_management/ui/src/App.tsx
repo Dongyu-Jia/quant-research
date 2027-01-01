@@ -7,6 +7,7 @@ import {
   CopyPlus,
   FlaskConical,
   KeyRound,
+  Landmark,
   Layers,
   LineChart,
   Save,
@@ -37,6 +38,7 @@ import { ExpectedReturnsView } from './components/ExpectedReturnsView'
 import { OptimizerView } from './components/OptimizerView'
 import { PlaygroundView } from './components/PlaygroundView'
 import { RiskModelView } from './components/RiskModelView'
+import { TaxPlanningView } from './components/TaxPlanningView'
 import { UniverseView } from './components/UniverseView'
 import type {
   BacktestResponse,
@@ -52,7 +54,7 @@ import type {
   ValuationMetric,
 } from './types'
 
-type SuiteId = 'wealth' | 'retirement'
+type SuiteId = 'wealth' | 'retirement' | 'tax'
 type TabId = 'universe' | 'risk' | 'mu' | 'solver' | 'backtest' | 'execution' | 'playground'
 
 const DEFAULT_TICKERS = [
@@ -75,6 +77,7 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search).get('suite')
       if (p === 'retirement') return 'retirement'
+      if (p === 'tax') return 'tax'
     }
     return 'wealth'
   })
@@ -84,13 +87,20 @@ export default function App() {
     }
     return false
   })
+  const [taxMounted, setTaxMounted] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('suite') === 'tax'
+    }
+    return false
+  })
 
   const switchSuite = (next: SuiteId) => {
     setSuite(next)
     if (next === 'retirement') setRetirementMounted(true)
+    if (next === 'tax') setTaxMounted(true)
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href)
-      if (next === 'retirement') url.searchParams.set('suite', 'retirement')
+      if (next === 'retirement' || next === 'tax') url.searchParams.set('suite', next)
       else url.searchParams.delete('suite')
       window.history.replaceState({}, '', url.toString())
     }
@@ -761,9 +771,18 @@ export default function App() {
     maxLeverage,
   ])
 
+  const wealthSolverWeights = useMemo(() => {
+    if (!optData?.allocations?.length) return null
+    const map: Record<string, number> = {}
+    for (const a of optData.allocations) {
+      if (a.weight > 0.002) map[a.ticker] = a.weight
+    }
+    return Object.keys(map).length > 0 ? map : null
+  }, [optData])
+
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink">
-      {/* Unified Full-Lifecycle Top Suite Navigation Bar: 复利方舟 (财富增厚 × 退休永续) */}
+      {/* Unified Full-Lifecycle Top Suite Navigation Bar: 复利方舟 (财富增厚 × 退休永续 × 税收规划) */}
       <div className="h-12 shrink-0 sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 px-4 sm:px-5 flex items-center justify-between gap-3 shadow-sm">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-7 h-7 rounded-md bg-gradient-to-br from-teal-500 to-blue-600 flex items-center justify-center shadow-sm shrink-0">
@@ -808,6 +827,21 @@ export default function App() {
               提款期
             </span>
           </button>
+          <button
+            type="button"
+            onClick={() => switchSuite('tax')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+              suite === 'tax'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
+            }`}
+          >
+            <Landmark className="w-3.5 h-3.5" />
+            <span>税收规划</span>
+            <span className={`hidden md:inline text-[10px] font-normal ${suite === 'tax' ? 'text-amber-100' : 'text-slate-400'}`}>
+              美国税&医保
+            </span>
+          </button>
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -825,12 +859,24 @@ export default function App() {
           <div className="hidden xl:flex items-center gap-2 text-[11px] text-slate-400">
             {suite === 'wealth' ? (
               <span>估值引擎 · 协方差去噪 · 凯利求解 · 实盘执行</span>
-            ) : (
+            ) : suite === 'retirement' ? (
               <span>最小本金双轨寻优 · 分红优先双桶 · 超额纯 CAGR</span>
+            ) : (
+              <span>美国联邦+10州税 · 卖股凑费 · ACA 400% 断崖雷达</span>
             )}
           </div>
         </div>
       </div>
+
+      {/* Pillar 3: 税收规划 · US Tax & ACA Cliff Planner */}
+      {taxMounted && (
+        <div className={suite === 'tax' ? 'flex-1 flex flex-col' : 'hidden'}>
+          <TaxPlanningView
+            wealthSolverWeights={wealthSolverWeights}
+            wealthStrategyName={activeStrategy?.name}
+          />
+        </div>
+      )}
 
       {/* Pillar 2: 退休永续 · Retirement Forever (kept alive once visited for 0ms instant switching) */}
       {retirementMounted && (
