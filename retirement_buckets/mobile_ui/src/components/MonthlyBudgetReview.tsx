@@ -99,15 +99,11 @@ const CardSceneBackdrop: React.FC<CardSceneBackdropProps> = ({
     >
       {CARD_ART_LEVELS.map((lvl) => {
         const active = lvl === level
-        const opacity = active ? (isZero ? 0.16 : isFocused ? 0.96 : 0.72) : 0
-        const scale = active ? (isFocused ? 1.04 : 1.01) : 1.07
+        const opacity = active ? (isZero ? 0.16 : 0.94) : 0
+        const scale = active ? (isFocused ? 1.04 : 1.0) : 1.06
         const filter = isZero
-          ? 'grayscale(1) blur(1.2px) brightness(0.45)'
-          : isFocused
-          ? 'blur(0px) saturate(1.02) brightness(0.92) contrast(1.04)'
-          : active
-          ? 'blur(0.6px) saturate(0.84) brightness(0.78) contrast(1.03)'
-          : 'saturate(0.84) brightness(0.78)'
+          ? 'grayscale(1) brightness(0.48)'
+          : 'saturate(1.02) brightness(0.92) contrast(1.03)'
 
         return (
           <img
@@ -125,24 +121,18 @@ const CardSceneBackdrop: React.FC<CardSceneBackdropProps> = ({
               transform: `scale(${scale})`,
               filter,
               transition:
-                'opacity 460ms cubic-bezier(0.22, 1, 0.36, 1), transform 620ms cubic-bezier(0.22, 1, 0.36, 1), filter 380ms cubic-bezier(0.22, 1, 0.36, 1)',
+                'opacity 460ms cubic-bezier(0.22, 1, 0.36, 1), transform 580ms cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           />
         )
       })}
-      {/* Uniform cinematic gradient scrim so title, copy, price & slider always stay crystal-clear */}
+      {/* Light balanced gradient scrim so title, copy, price & slider stay crisp without dulling the art */}
       <div
         className="absolute inset-0"
         style={{
           background:
-            'linear-gradient(180deg, rgba(6,10,20,0.48) 0%, rgba(7,12,24,0.26) 48%, rgba(5,9,18,0.56) 100%)',
+            'linear-gradient(180deg, rgba(6,10,20,0.46) 0%, rgba(7,12,24,0.20) 48%, rgba(5,9,18,0.54) 100%)',
         }}
-      />
-      {/* Resting calm veil — lifts smoothly via GPU opacity when actively dragging */}
-      <div
-        className={`absolute inset-0 bg-slate-950/32 transition-opacity duration-300 ${
-          isFocused ? 'opacity-0' : 'opacity-100'
-        }`}
       />
     </div>
   )
