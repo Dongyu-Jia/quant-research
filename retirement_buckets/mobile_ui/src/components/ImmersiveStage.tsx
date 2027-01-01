@@ -65,14 +65,14 @@ export const ImmersiveStage: React.FC<ImmersiveStageProps> = ({
       {/* Real-time 60fps HTML5 Canvas weather / sakura / lanterns / rain / warp-stars */}
       <CanvasAtmosphere mode={atmosphere} intensity={rocketIntensity} />
 
-      {/* Editorial top & bottom scrims (bright open art on Scenes 0–2; deep velvet-obsidian legibility on Scenes 3–4) */}
+      {/* Editorial scrims: open vivid art on Scenes 0–2; gentle translucent veil on Scenes 3–5 so city art softly shines through */}
       <div
         className={`absolute inset-0 z-20 transition-all duration-500 ${
-          dimmed ? 'backdrop-blur-[12px]' : ''
+          dimmed ? 'backdrop-blur-[4px]' : ''
         }`}
         style={{
           background: dimmed
-            ? 'linear-gradient(180deg, rgba(8, 12, 21, 0.88) 0%, rgba(10, 16, 29, 0.82) 50%, rgba(7, 11, 20, 0.94) 100%)'
+            ? 'linear-gradient(180deg, rgba(8, 12, 21, 0.62) 0%, rgba(10, 16, 29, 0.54) 50%, rgba(7, 11, 20, 0.72) 100%)'
             : 'linear-gradient(180deg, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.14) 48%, rgba(0, 0, 0, 0.88) 100%)',
         }}
       />

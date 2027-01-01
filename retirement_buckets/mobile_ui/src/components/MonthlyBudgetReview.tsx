@@ -225,7 +225,7 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
             const modified = !isBuyHousingRow && Math.abs(it.scale - 1.0) > 0.01
             const isZero = !isBuyHousingRow && it.scale <= 0.01
 
-            // Dynamic right-side card image for housing / food / transport / healthcare / leisure (shared across cities)
+            // Dynamic right-side card image (5 categories × 5 visual upgrade tiers l1..l5, shared across cities)
             const hasCardArt =
               it.key === 'housing' ||
               it.key === 'food' ||
@@ -234,9 +234,18 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
               it.key === 'leisure'
             const effectiveScale = isBuyHousingRow ? homePriceScale : it.scale
             const tierAnchor =
-              tier.id === 'x1' ? 0.65 : tier.id === 'x2' ? 1.05 : tier.id === 'x35' ? 1.35 : 1.8
-            const visualScore = tierAnchor + (effectiveScale - 1.0) * 1.4
-            const artLevel = visualScore < 0.85 ? 'low' : visualScore < 1.55 ? 'mid' : 'high'
+              tier.id === 'x1' ? 0.55 : tier.id === 'x2' ? 1.0 : tier.id === 'x35' ? 1.45 : 1.9
+            const visualScore = tierAnchor + (effectiveScale - 1.0) * 1.45
+            const artLevel =
+              visualScore < 0.55
+                ? 'l1'
+                : visualScore < 0.92
+                ? 'l2'
+                : visualScore < 1.32
+                ? 'l3'
+                : visualScore < 1.75
+                ? 'l4'
+                : 'l5'
             const cardArtSrc = hasCardArt ? `./scenes/card_${it.key}_${artLevel}.webp` : ''
 
             return (

@@ -16,7 +16,7 @@ WORLD_CONFIG_PATH = REPO_ROOT / "retirement_buckets" / "mobile_ui" / "src" / "da
 
 TIERS = ["x1", "x2", "x35", "x7"]
 
-# Priority Wave 1 requested by 总督 (exactly 36 remaining images -> fits in 1 free quota wave!)
+# Priority Wave 1 requested by 总督 (9 cities = 32 images + 5 card sheets = 37 total calls!)
 PRIORITY_CITIES = [
     "nanchang",
     "kunming",
@@ -27,7 +27,6 @@ PRIORITY_CITIES = [
     "seattle",
     "la",
     "singapore",
-    "taipei",
 ]
 
 # City-specific visual cues for all 40 cities across 4 distinct lifestyle tiers
@@ -92,66 +91,131 @@ def md5_file(p: Path) -> str:
     return hashlib.md5(p.read_bytes()).hexdigest()
 
 
-# 15 shared dynamic right-side card background paintings (5 categories × 3 tiers: low / mid / high)
-CARD_VISUALS: list[tuple[str, str, str]] = [
-    ("housing", "low", "cozy sunlit minimalist studio apartment interior with warm wooden desk, potted plant & bright window morning light"),
-    ("housing", "mid", "spacious sunlit modern living room with floor-to-ceiling balcony glass doors, soft linen sofa & scenic green city view"),
-    ("housing", "high", "panoramic luxury cliffside glass penthouse villa with glowing twilight infinity pool & sweeping horizon view"),
-    ("food", "low", "warm inviting homemade local noodle bowl, fresh green vegetables & steaming teacup on sunlit wooden table"),
-    ("food", "mid", "vibrant artisanal cafe brunch, fresh sushi platter, pour-over coffee & tropical fruit on sunny terrace table"),
-    ("food", "high", "candlelit Michelin fine dining table with plated gourmet dishes, crystal wine glasses & golden evening harbor glow"),
-    ("transport", "low", "cute retro pastel electric scooter & sunlit neighborhood tram gliding along tree-lined boulevard"),
-    ("transport", "mid", "sleek modern silver SUV cruising peacefully along a sunlit scenic coastal highway with sparkling ocean"),
-    ("transport", "high", "luxury business-class jet window & sleek grand tourer parked by private coastal marina at golden sunset"),
-    ("healthcare", "low", "warm sunlit friendly neighborhood clinic reception with indoor greenery, tea & peaceful morning light"),
-    ("healthcare", "mid", "serene upscale private medical wellness center lounge with warm timber, sunlit garden courtyard & calm spa ambiance"),
-    ("healthcare", "high", "ultra-luxury sunlit longevity & concierge wellness sanctuary with tranquil reflecting pool & mountain view"),
-    ("leisure", "low", "peaceful sunlit independent bookshop cafe with open paperback, iced coffee & dappled park trees outside"),
-    ("leisure", "mid", "vibrant resort turquoise swimming pool, palm shade loungers & sunlit coastal weekend getaway"),
-    ("leisure", "high", "sleek white private yacht gliding across crystal emerald bay at golden sunset with champagne glasses"),
+# 5 categories × 5 levels = 25 small card thumbnails, generated via 5 vertical 5-panel sprite sheets (saves 80% quota!)
+CARD_SHEETS: list[tuple[str, list[str]]] = [
+    (
+        "housing",
+        [
+            "L1 cozy minimalist studio apartment desk by sunny morning window",
+            "L2 warm comfortable 1BR apartment living room with indoor plants & sunlit sofa",
+            "L3 spacious bright modern 2BR apartment with wide glass balcony overlooking green park",
+            "L4 upscale panoramic high-rise terrace & garden villa glowing in golden sunset",
+            "L5 ultra-luxury cliffside glass mansion with infinity pool under blue-hour twilight",
+        ],
+    ),
+    (
+        "food",
+        [
+            "L1 steaming homemade local noodle bowl & hot tea on cozy wooden table",
+            "L2 hearty home-cooked family dishes, fresh greens & fruit on warm sunlit table",
+            "L3 vibrant artisan cafe brunch, sushi platter & pour-over coffee on sunny terrace",
+            "L4 upscale ocean-view restaurant steak, wine glasses & glowing sunset dinner",
+            "L5 Michelin three-star fine dining candlelight table with champagne & glittering night skyline",
+        ],
+    ),
+    (
+        "transport",
+        [
+            "L1 cute pastel electric scooter parked on sunlit tree-lined neighborhood lane",
+            "L2 sleek modern clean urban light-rail tram gliding through sunny city boulevard",
+            "L3 stylish modern silver SUV cruising smoothly along scenic sunlit coastal highway",
+            "L4 luxury sleek convertible grand tourer parked by golden sunset mountain overlook",
+            "L5 private business jet wing above golden clouds & luxury supercar by private marina",
+        ],
+    ),
+    (
+        "healthcare",
+        [
+            "L1 warm tidy friendly neighborhood clinic desk with potted plants & morning sun",
+            "L2 bright clean modern medical checkup center lobby with sunlit glass atrium",
+            "L3 serene upscale private wellness clinic lounge with warm cedar wood & zen garden",
+            "L4 resort-style private health & spa sanctuary with tranquil koi courtyard",
+            "L5 ultra-luxury Alpine-view longevity & concierge medical estate with reflecting infinity pool",
+        ],
+    ),
+    (
+        "leisure",
+        [
+            "L1 cozy sunlit indie bookshop cafe corner with iced coffee & leafy park outside",
+            "L2 bright sunlit yoga studio & peaceful weekend lakeside camping picnic",
+            "L3 turquoise boutique resort swimming pool framed by palm trees & golden afternoon",
+            "L4 scenic oceanside golf fairway & cozy mountain ski chalet at warm sunset",
+            "L5 sleek white private superyacht cruising crystal emerald bay at twilight with champagne",
+        ],
+    ),
 ]
 
 
-def cmd_next_cards(n: int = 5) -> None:
+def cmd_next_card_sheets() -> None:
     missing = []
-    for cat, lvl, desc in CARD_VISUALS:
-        f = SCENES_DIR / f"card_{cat}_{lvl}.webp"
-        if not (f.exists() and f.stat().st_size > 5_000):
+    for cat, levels in CARD_SHEETS:
+        all_exist = all(
+            (SCENES_DIR / f"card_{cat}_l{i}.webp").exists()
+            and (SCENES_DIR / f"card_{cat}_l{i}.webp").stat().st_size > 4_000
+            for i in range(1, 6)
+        )
+        if not all_exist:
+            panels = "\n".join(f"- Band {i} (row {i} of 5): {desc}" for i, desc in enumerate(levels, 1))
             prompt = (
-                f"Horizontal 16:9 scenic anime background illustration for a lifestyle card ({cat} - {lvl}): {desc}. "
-                f"Makoto Shinkai and Studio Ghibli anime film background art style, luminous atmosphere, clean composition focused on the right two-thirds, "
-                f"no text, no watermarks, no UI elements."
+                f"A vertical 9:16 collage strictly divided into EXACTLY 5 equal-height horizontal wide panels stacked seamlessly from top (Band 1) to bottom (Band 5), "
+                f"separated ONLY by a razor-thin 2px dark line, zero outer margins, zero frames, zero text, zero numbers, zero labels. "
+                f"All 5 bands show a progressive upgrade for '{cat}' lifestyle in luminous Makoto Shinkai & Studio Ghibli anime film background art style:\n"
+                f"{panels}\n"
+                f"Each horizontal band must fill 100% of the full image width edge-to-edge with equal 20% vertical height."
             )
-            missing.append({"category": cat, "level": lvl, "prompt": prompt})
-        if len(missing) >= n:
-            break
+            missing.append({"category": cat, "prompt": prompt})
     print(json.dumps(missing, ensure_ascii=False, indent=2))
 
 
-def cmd_convert_card(cat: str, lvl: str, src_path: str) -> None:
+def cmd_slice_card_sheet(cat: str, src_path: str) -> None:
+    """Slice a 5-band vertical sheet into 5 clean small 360x180 WebP thumbnails (`card_{cat}_l1..l5.webp`)."""
     src = Path(src_path)
     if not src.exists():
-        raise FileNotFoundError(f"Source image not found: {src}")
-    dst = SCENES_DIR / f"card_{cat}_{lvl}.webp"
-    subprocess.run(
+        raise FileNotFoundError(f"Source sheet not found: {src}")
+    probe = subprocess.check_output(
         [
-            "ffmpeg",
-            "-y",
-            "-loglevel",
+            "ffprobe",
+            "-v",
             "error",
-            "-i",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=p=0:s=x",
             str(src),
-            "-vf",
-            "scale=480:270:force_original_aspect_ratio=increase,crop=480:270",
-            "-c:v",
-            "libwebp",
-            "-quality",
-            "82",
-            str(dst),
         ],
-        check=True,
-    )
-    print(f"SAVED {dst} ({dst.stat().st_size} bytes, md5={md5_file(dst)})")
+        text=True,
+    ).strip()
+    w, h = [int(x) for x in probe.split("x")]
+    band_h = h / 5.0
+    # Trim 7% off top & bottom of each band to cleanly avoid any divider seam
+    pad_y = max(4, int(band_h * 0.07))
+    crop_h = max(32, int(band_h - 2 * pad_y))
+    crop_w = int(w * 0.96)
+    crop_x = int(w * 0.02)
+    for idx in range(5):
+        y0 = int(round(idx * band_h)) + pad_y
+        dst = SCENES_DIR / f"card_{cat}_l{idx + 1}.webp"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-i",
+                str(src),
+                "-vf",
+                f"crop={crop_w}:{crop_h}:{crop_x}:{y0},scale=360:180:force_original_aspect_ratio=increase,crop=360:180",
+                "-c:v",
+                "libwebp",
+                "-quality",
+                "80",
+                str(dst),
+            ],
+            check=True,
+        )
+        print(f"SAVED {dst} ({dst.stat().st_size} bytes, md5={md5_file(dst)})")
 
 
 def _ordered_city_ids() -> list[str]:
@@ -284,13 +348,12 @@ if __name__ == "__main__":
         cmd_next_batch(n)
     elif cmd == "convert":
         cmd_convert(sys.argv[2], sys.argv[3], sys.argv[4])
-    elif cmd == "next_cards":
-        n = int(sys.argv[2]) if len(sys.argv) > 2 else 5
-        cmd_next_cards(n)
-    elif cmd == "convert_card":
-        cmd_convert_card(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif cmd == "next_card_sheets":
+        cmd_next_card_sheets()
+    elif cmd == "slice_card_sheet":
+        cmd_slice_card_sheet(sys.argv[2], sys.argv[3])
     elif cmd == "wire":
         cmd_wire_world_config()
     else:
-        print("Usage: tier_art_pipeline.py [status | next [N] | next_cards [N] | convert <city> <tier> <src> | convert_card <cat> <lvl> <src> | wire]")
+        print("Usage: tier_art_pipeline.py [status | next [N] | next_card_sheets | convert <city> <tier> <src> | slice_card_sheet <cat> <src> | wire]")
         sys.exit(1)

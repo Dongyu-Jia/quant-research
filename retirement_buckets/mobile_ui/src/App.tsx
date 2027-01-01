@@ -414,13 +414,13 @@ export default function App() {
         rocketIntensity: 0.75 + extraRatio * 1.15,
       }
     }
-    // Step 5: Backtest & Annual Payout Chronicle — cosmic horizon with gentle starlight
+    // Step 5: Backtest & Annual Payout Chronicle — keep the user's chosen city×tier scene softly visible behind the charts
     return {
-      image: './scenes/rocket_horizon.webp',
-      fallbackGrad: 'linear-gradient(180deg, #0F172A 0%, #312E81 52%, #020617 100%)',
-      atmosphere: 'warp_stars',
+      image: city.tierImages[tierId],
+      fallbackGrad: city.fallbackGrad,
+      atmosphere: extraRatio > 0.05 ? 'warp_stars' : city.atmosphere,
       dimmed: true,
-      rocketIntensity: 0.8 + extraRatio * 0.9,
+      rocketIntensity: 0.7 + extraRatio * 0.8,
     }
   }, [step, city, tierId, extraRatio])
 
