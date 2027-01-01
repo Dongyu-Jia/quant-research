@@ -617,6 +617,10 @@ export interface UsStateProfile {
   /** BEA Regional Price Parity / Metro Cost-of-Living Index (US National Average = 1.00) */
   colIndex: number
   colNote: string
+  /** Authentic Chinese dining, Asian supermarkets (99 Ranch/H Mart), Chinese-speaking medical & community score (0-10) */
+  chineseScore: number
+  chineseTag: string
+  chineseNote: string
   isHighFplState?: boolean // HI has ~1.15x higher federal poverty line
 }
 
@@ -635,11 +639,14 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsProgramName: 'WA Apple Health for Kids',
     colIndex: 1.18,
     colNote: '物价较全美均价 +18%（科技城房租餐饮偏高）',
+    chineseScore: 8.8,
+    chineseTag: 'Bellevue/东区成熟圈',
+    chineseNote: '大华99/H Mart/宇和岛屋齐全，川粤火锅奶茶水准高，直飞亚洲近',
   },
   TX: {
     id: 'TX',
-    name: '德克萨斯州 (奥斯汀/休斯顿)',
-    cityExample: '奥斯汀/休斯顿',
+    name: '德克萨斯州 (休斯顿/奥斯汀/达拉斯)',
+    cityExample: '休斯顿/奥斯汀',
     shortLabel: '德州 TX',
     taxRuleSummary: '0% 州所得税 & 0% 资本利得州税（联邦税+NIIT 即可）；注意德州无 Medicaid 扩围但 ≥100% FPL 即可领 ACA 补贴',
     slcspAge40Monthly: 560,
@@ -650,6 +657,9 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsProgramName: 'TX CHIP',
     colIndex: 0.96,
     colNote: '物价低于全美均价 4%（0州税 + 低生活成本）',
+    chineseScore: 9.2,
+    chineseTag: '休斯顿中国城/Plano顶流',
+    chineseNote: '休斯顿 Bellaire/Katy/糖城 & 达拉斯 Plano 全美顶流粤川火锅+大华/百佳/H Mart',
   },
   NV: {
     id: 'NV',
@@ -665,11 +675,14 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsProgramName: 'NV Check Up',
     colIndex: 0.98,
     colNote: '物价略低于全美均价 2%（0州税 + 低房产税）',
+    chineseScore: 8.5,
+    chineseTag: 'Spring Mt 中国城宝藏',
+    chineseNote: 'Spring Mountain 中国城中餐密度惊人，粤川台日韩宵夜全齐，开车4小时到洛杉矶',
   },
   FL: {
     id: 'FL',
-    name: '佛罗里达州 (迈阿密/坦帕)',
-    cityExample: '迈阿密/坦帕',
+    name: '佛罗里达州 (迈阿密/奥兰多/坦帕)',
+    cityExample: '迈阿密/奥兰多',
     shortLabel: '佛州 FL',
     taxRuleSummary: '0% 州所得税 & 0% 资本利得州税；东南部基准银计划原价偏高（补贴绝对额也大）',
     slcspAge40Monthly: 645,
@@ -680,6 +693,9 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsProgramName: 'Florida KidCare',
     colIndex: 1.06,
     colNote: '物价较全美均价 +6%（0州税，房屋保险略贵）',
+    chineseScore: 6.2,
+    chineseTag: '中餐偏少 · 奥兰多略好',
+    chineseNote: '十城中正宗中餐与华人密度最弱（奥兰多略好于迈阿密），较依赖网购亚超',
   },
   AZ: {
     id: 'AZ',
@@ -695,6 +711,9 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsProgramName: 'AZ KidsCare',
     colIndex: 0.99,
     colNote: '接近全美均价（2.5% 低平税 + 低房产税）',
+    chineseScore: 7.0,
+    chineseTag: 'Chandler/Mesa 成长中',
+    chineseNote: '台积电带动 Chandler/Mesa 大华99/H Mart 与新派中餐增长，但总体规模属中档',
   },
   IL: {
     id: 'IL',
@@ -710,6 +729,9 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsProgramName: 'IL All Kids',
     colIndex: 1.03,
     colNote: '物价较全美均价 +3%（一线都会高性价比）',
+    chineseScore: 7.9,
+    chineseTag: '老牌唐人街 + 西郊华人区',
+    chineseNote: '芝加哥中国城与 Naperville 华人社区成熟，粤川东北菜齐全（冬季偏冷）',
   },
   GA: {
     id: 'GA',
@@ -725,6 +747,9 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsProgramName: 'GA PeachCare',
     colIndex: 0.95,
     colNote: '物价低于全美均价 5%（全美大都市极低生活成本）',
+    chineseScore: 8.3,
+    chineseTag: 'Duluth/Johns Creek 亚洲城',
+    chineseNote: '美东南最强亚洲美食圈，Buford Hwy & Duluth 大华99/H Mart/川粤韩餐云集',
   },
   HI: {
     id: 'HI',
@@ -740,6 +765,9 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsProgramName: 'HI Med-QUEST Kids',
     colIndex: 1.32,
     colNote: '物价较全美均价 +32%（海岛高房价与进口生活费）',
+    chineseScore: 8.1,
+    chineseTag: '亚裔过半 · 粤日菜极佳',
+    chineseNote: '亚裔文化融入度全美最高，早茶/日料/海鲜出色，内地川湘新派菜系略少',
     isHighFplState: true,
   },
   CA: {
@@ -756,6 +784,9 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsProgramName: 'CA Medi-Cal for Kids',
     colIndex: 1.38,
     colNote: '物价较全美均价 +38%（湾区/南加高房价与高州税）',
+    chineseScore: 10.0,
+    chineseTag: 'SGV/尔湾/湾区 · 北美天花板',
+    chineseNote: '全美无可争议的中餐与华人社区宇宙中心，八大菜系/中文医疗/养老配套满分',
   },
   NY_NYC: {
     id: 'NY_NYC',
@@ -771,6 +802,9 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsProgramName: 'NY Child Health Plus',
     colIndex: 1.55,
     colNote: '物价较全美均价 +55%（全美最重州+市税与生活成本）',
+    chineseScore: 9.8,
+    chineseTag: '法拉盛/曼哈顿 · 密度第一',
+    chineseNote: '法拉盛/八大道/唐人街全美中餐密度与地道度并列第一，中文医疗公交极其便利',
   },
 }
 

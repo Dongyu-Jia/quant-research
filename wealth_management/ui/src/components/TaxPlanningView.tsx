@@ -124,7 +124,7 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
   const [showFamilyCompare, setShowFamilyCompare] = useState<boolean>(false)
   const [showAdvancedEditor, setShowAdvancedEditor] = useState<boolean>(false)
   const [rightChartTab, setRightChartTab] = useState<'aca' | 'waterfall'>('aca')
-  const [stateChartMetric, setStateChartMetric] = useState<'power' | 'cost'>('power')
+  const [stateChartMetric, setStateChartMetric] = useState<'overall' | 'power' | 'cost'>('overall')
 
   // Apply incoming 1-click transfer from Pillar 2 (退休永续)
   const applyRetirementPayload = (latest: SyncedRetirementPayload) => {
@@ -477,7 +477,7 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
   const totalMandatoryOutflowUsd = plan.totalTaxUsd + plan.aca.actualOutOfPocketAnnualUsd
   const netDisposableIncomeUsd = totalCashInflowUsd - totalMandatoryOutflowUsd
 
-  // Enriched 10-State Purchasing Power Rankings (Income - Tax - ACA -> Adjusted by Metro COL Index!)
+  // Enriched 10-State Chinese-Retiree Rankings: Real Purchasing Power (60%) + Chinese Food & Community (40%)!
   const allStateRankings = useMemo(() => {
     const raw = allStatePlans.map((sp) => {
       const inflow =
@@ -489,26 +489,40 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
       const powerUsd = Math.round(netDisp / Math.max(sp.stateProfile.colIndex, 0.5))
       return { sp, inflow, netDisp, powerUsd }
     })
-    const sorted = [...raw].sort((a, b) => b.powerUsd - a.powerUsd)
-    const med = sorted[Math.floor(sorted.length / 2)]?.powerUsd || 100_000
+    const maxPower = Math.max(...raw.map((r) => r.powerUsd), 1)
+    const minPower = Math.min(...raw.map((r) => r.powerUsd), 0)
+    const powerSpan = Math.max(maxPower - minPower, 1)
+
+    const scored = raw.map((item) => {
+      // Normalized 0..100 score for real purchasing power (40..100 curve) + Chinese dining/community (0..100)
+      const powerNorm = 45 + ((item.powerUsd - minPower) / powerSpan) * 55
+      const chineseNorm = item.sp.stateProfile.chineseScore * 10
+      const overallScore = Math.round(powerNorm * 0.6 + chineseNorm * 0.4)
+      return { ...item, powerNorm, chineseNorm, overallScore }
+    })
+
+    const sorted = [...scored].sort((a, b) => b.overallScore - a.overallScore)
     return sorted.map((item, idx) => {
-      const ratioToMed = item.powerUsd / Math.max(med, 1)
+      const ch = item.sp.stateProfile.chineseScore
       let grade = 'B级 · 均衡宜居'
       let gradeTone = 'bg-blue-50 text-blue-800 border-blue-200'
-      if (ratioToMed >= 1.1) {
-        grade = 'S级 · 性价比之王'
+      if (item.overallScore >= 88 && ch >= 8.5) {
+        grade = 'S级 · 华人退休天花板'
         gradeTone = 'bg-emerald-100 text-emerald-900 border-emerald-300'
-      } else if (ratioToMed >= 1.02) {
-        grade = 'A级 · 高购买力'
+      } else if (item.overallScore >= 82 && ch >= 8.0) {
+        grade = 'A级 · 钱包中餐双优'
         gradeTone = 'bg-teal-50 text-teal-800 border-teal-200'
-      } else if (ratioToMed >= 0.85) {
-        grade = 'B级 · 均衡宜居'
-        gradeTone = 'bg-blue-50 text-blue-800 border-blue-200'
-      } else if (ratioToMed >= 0.72) {
-        grade = 'C级 · 高物价承压'
+      } else if (ch >= 9.5) {
+        grade = '美食满分 · 高税高价'
         gradeTone = 'bg-amber-50 text-amber-900 border-amber-200'
+      } else if (ch < 7.2) {
+        grade = '省钱但中餐偏弱'
+        gradeTone = 'bg-slate-100 text-slate-700 border-slate-300'
+      } else if (item.overallScore >= 76) {
+        grade = 'B+级 · 均衡宜居'
+        gradeTone = 'bg-blue-50 text-blue-800 border-blue-200'
       } else {
-        grade = 'D级 · 税价双挤'
+        grade = 'C级 · 物价税负偏重'
         gradeTone = 'bg-rose-50 text-rose-800 border-rose-200'
       }
       return { ...item, rank: idx + 1, grade, gradeTone }
@@ -745,8 +759,101 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
     }
   }, [stockDividendInflowUsd, bondInterestInflowUsd, trad401kCashSpentUsd, plan, netDisposableIncomeUsd])
 
+  // Scatter / Quadrant Chart: X = Real Purchasing Power ($k), Y = Chinese Food & Community Score (0-10)
+  const stateOverallChart = useMemo(() => {
+    return {
+      traces: [
+        {
+          type: 'scatter',
+          mode: 'markers+text',
+          name: '全美 10 城华人退休四象限',
+          x: allStateRankings.map((r) => Math.round(r.powerUsd / 1000)),
+          y: allStateRankings.map((r) => r.sp.stateProfile.chineseScore),
+          text: allStateRankings.map((r) =>
+            r.sp.stateId === stateId
+              ? `★ ${r.sp.stateProfile.shortLabel} (${r.overallScore}分)`
+              : `${r.sp.stateProfile.shortLabel}`
+          ),
+          textposition: allStateRankings.map((r) =>
+            r.sp.stateId === 'NV'
+              ? 'bottom center'
+              : r.sp.stateId === 'GA'
+              ? 'top left'
+              : r.sp.stateId === 'TX'
+              ? 'top left'
+              : 'top center'
+          ),
+          textfont: { size: 10.5, family: 'Inter, -apple-system, sans-serif', color: '#0F172A' },
+          marker: {
+            size: allStateRankings.map((r) => (r.sp.stateId === stateId ? 17 : 13)),
+            color: allStateRankings.map((r) =>
+              r.sp.stateId === stateId
+                ? '#1D4ED8'
+                : r.overallScore >= 85
+                ? '#059669'
+                : r.sp.stateProfile.chineseScore >= 9.5
+                ? '#D97706'
+                : r.sp.stateProfile.chineseScore < 7.2
+                ? '#64748B'
+                : '#0D9488'
+            ),
+            line: { color: '#FFFFFF', width: 2 },
+          },
+          customdata: allStateRankings.map((r) => [
+            r.overallScore,
+            r.netDisp,
+            r.sp.stateProfile.chineseTag,
+            r.grade,
+          ]),
+          hovertemplate:
+            '<b>%{text}</b><br>华人退休综合分: <b>%{customdata[0]}/100</b> (%{customdata[3]})<br>等效购买力: <b>$%{x}k/年</b>（税保后 $%{customdata[1]:,.0f}）<br>中餐&华人社区: <b>%{y:.1f}/10</b>（%{customdata[2]}）<extra></extra>',
+        },
+      ],
+      layout: {
+        xaxis: {
+          title: { text: '税保后等效购买力（千美元 $k · 越靠右钱越经花）', font: { size: 11 } },
+          tickprefix: '$',
+          ticksuffix: 'k',
+          gridcolor: '#EEF2F6',
+        },
+        yaxis: {
+          title: { text: '🍜 中餐 & 华人社区评分（越高吃住越爽）', font: { size: 11 } },
+          range: [5.5, 10.8],
+          gridcolor: '#EEF2F6',
+        },
+        shapes: [
+          {
+            type: 'line',
+            xref: 'paper',
+            x0: 0,
+            x1: 1,
+            y0: 8.0,
+            y1: 8.0,
+            line: { color: '#10B981', width: 1.2, dash: 'dot' },
+          },
+        ],
+        annotations: [
+          {
+            xref: 'paper',
+            yref: 'paper',
+            x: 0.99,
+            y: 0.98,
+            xanchor: 'right',
+            text: '🏆 右上角 = 钱包经花 + 中餐社区顶流',
+            showarrow: false,
+            font: { size: 10.5, color: '#047857' },
+            bgcolor: 'rgba(236,253,245,0.9)',
+          },
+        ],
+        showlegend: false,
+        margin: { t: 20, r: 22, b: 48, l: 56 },
+      },
+    }
+  }, [allStateRankings, stateId])
+
   const statePowerChart = useMemo(() => {
-    const labels = allStateRankings.map((r) =>
+    const byPower = [...allStateRankings].sort((a, b) => b.powerUsd - a.powerUsd)
+    const labels = byPower.map((r) =>
       r.sp.stateId === stateId ? `★ ${r.sp.stateProfile.shortLabel}` : r.sp.stateProfile.shortLabel
     )
     return {
@@ -755,30 +862,28 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
           type: 'bar',
           name: '等效购买力（折合全美均价）',
           x: labels,
-          y: allStateRankings.map((r) => r.powerUsd),
+          y: byPower.map((r) => r.powerUsd),
           marker: {
-            color: allStateRankings.map((r) =>
+            color: byPower.map((r) =>
               r.sp.stateId === stateId
                 ? '#1D4ED8'
-                : r.rank <= 3
+                : r.sp.stateProfile.chineseScore >= 8.2
                 ? '#059669'
-                : r.rank <= 6
+                : r.sp.stateProfile.chineseScore >= 7.5
                 ? '#0D9488'
-                : r.rank <= 8
-                ? '#D97706'
-                : '#DC2626'
+                : '#64748B'
             ),
           },
-          text: allStateRankings.map((r) => `$${(r.powerUsd / 1000).toFixed(0)}k`),
+          text: byPower.map((r) => `$${(r.powerUsd / 1000).toFixed(0)}k`),
           textposition: 'outside',
           textfont: { size: 10.5, family: 'JetBrains Mono, monospace', color: '#0F172A' },
-          customdata: allStateRankings.map((r) => [
+          customdata: byPower.map((r) => [
             r.netDisp,
             r.sp.stateProfile.colIndex,
-            r.grade,
+            r.sp.stateProfile.chineseScore,
           ]),
           hovertemplate:
-            '<b>%{x}</b> (%{customdata[2]})<br>税保后可支配: <b>$%{customdata[0]:,.0f}/年</b><br>城市物价指数: <b>%{customdata[1]:.2f}x</b><br>等效全美购买力: <b>$%{y:,.0f}/年</b><extra></extra>',
+            '<b>%{x}</b><br>税保后可支配: <b>$%{customdata[0]:,.0f}/年</b><br>物价指数: <b>%{customdata[1]:.2f}x</b><br>等效购买力: <b>$%{y:,.0f}/年</b><br>中餐社区: <b>%{customdata[2]:.1f}/10</b><extra></extra>',
         },
       ],
       layout: {
@@ -786,7 +891,7 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
           title: { text: '税保后等效购买力 ($/年)', font: { size: 11 } },
           tickprefix: '$',
           gridcolor: '#EEF2F6',
-          range: [0, Math.max(...allStateRankings.map((r) => r.powerUsd), 100_000) * 1.18],
+          range: [0, Math.max(...byPower.map((r) => r.powerUsd), 100_000) * 1.18],
         },
         xaxis: { tickangle: -18, tickfont: { size: 10.5 } },
         showlegend: false,
@@ -1585,15 +1690,13 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs min-w-0">
                 <span className="inline-flex items-center gap-1.5 font-bold text-ink">
                   <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
-                  全美 10 大热门州/市横评（收入 − 税 − 医保 → 城市真实购买力评价）
+                  全美 10 大热门州/市横评（税保后购买力 × 🍜 中餐与华人社区）
                 </span>
                 <span className="text-muted num text-[11px]">
-                  当前 {plan.stateProfile.shortLabel} 购买力排第 {selectedStateRankRow.rank}/10（等效{' '}
-                  <strong className="text-ink">{fmtUsd(selectedStateRankRow.powerUsd, true)}</strong>）· 榜首{' '}
-                  {topPowerState.sp.stateProfile.shortLabel}（等效{' '}
-                  <strong className="text-emerald-700">{fmtUsd(topPowerState.powerUsd, true)}</strong>
-                  {topVsSelectedPowerPct > 0.005 ? `，高 +${Math.round(topVsSelectedPowerPct * 100)}%` : ''}）· 末位{' '}
-                  {lowestPowerState.sp.stateProfile.shortLabel}（{fmtUsd(lowestPowerState.powerUsd, true)}）
+                  当前 {plan.stateProfile.shortLabel} 综合第 {selectedStateRankRow.rank}/10（{selectedStateRankRow.overallScore}分 · 等效{' '}
+                  <strong className="text-ink">{fmtUsd(selectedStateRankRow.powerUsd, true)}</strong> · 中餐 {plan.stateProfile.chineseScore.toFixed(1)}/10）· 榜首{' '}
+                  {topPowerState.sp.stateProfile.shortLabel}（{topPowerState.overallScore}分 · 等效{' '}
+                  <strong className="text-emerald-700">{fmtUsd(topPowerState.powerUsd, true)}</strong> · 中餐 {topPowerState.sp.stateProfile.chineseScore.toFixed(1)}）
                 </span>
               </div>
               {showStateCompare ? (
@@ -1606,17 +1709,28 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
             {showStateCompare && (
               <div className="px-3.5 sm:px-5 pb-4 pt-2.5 border-t border-slate-100 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-xs font-semibold">
+                  <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setStateChartMetric('overall')}
+                      className={`px-2.5 py-1 rounded-md transition-colors ${
+                        stateChartMetric === 'overall'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-ink'
+                      }`}
+                    >
+                      🏆 购买力 × 中餐社区四象限
+                    </button>
                     <button
                       type="button"
                       onClick={() => setStateChartMetric('power')}
                       className={`px-2.5 py-1 rounded-md transition-colors ${
                         stateChartMetric === 'power'
-                          ? 'bg-emerald-600 text-white shadow-sm'
+                          ? 'bg-teal-600 text-white shadow-sm'
                           : 'text-slate-600 hover:text-ink'
                       }`}
                     >
-                      💎 税保后实际购买力排名（推荐）
+                      💎 纯购买力排名
                     </button>
                     <button
                       type="button"
@@ -1627,31 +1741,33 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
                           : 'text-slate-600 hover:text-ink'
                       }`}
                     >
-                      💸 税费 + 医保总支出排名
+                      💸 税费 + 医保支出
                     </button>
                   </div>
                   <span className="text-[11px] text-muted">
-                    等效购买力 = (收入 − 所得税 − ACA医保实付) ÷ 城市物价指数（全美均价 = 1.00x）
+                    综合分 = 60% 税保后等效购买力 + 40% 中餐与华人社区（大华99/正宗中餐/中文医疗）
                   </span>
                 </div>
 
-                {stateChartMetric === 'power' ? (
+                {stateChartMetric === 'overall' ? (
+                  <PlotlyChart data={stateOverallChart.traces} layout={stateOverallChart.layout} height={310} />
+                ) : stateChartMetric === 'power' ? (
                   <PlotlyChart data={statePowerChart.traces} layout={statePowerChart.layout} height={295} />
                 ) : (
                   <PlotlyChart data={stateComparisonChart.traces} layout={stateComparisonChart.layout} height={295} />
                 )}
 
-                <div className="sm:hidden text-[10.5px] text-muted">← 左右滑动查看完整 10 城购买力对比明细 →</div>
+                <div className="sm:hidden text-[10.5px] text-muted">← 左右滑动查看完整 10 城购买力 + 中餐社区明细 →</div>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[680px] text-xs border-collapse">
+                  <table className="w-full min-w-[780px] text-xs border-collapse">
                     <thead>
                       <tr className="border-b border-slate-200 text-muted text-left">
-                        <th className="py-2 pr-2 font-semibold">排名 · 州 / 代表城市（点击切换）</th>
-                        <th className="py-2 px-2 font-semibold text-right">税+医保合计</th>
-                        <th className="py-2 px-2 font-semibold text-right">税保后剩余收入</th>
-                        <th className="py-2 px-2 font-semibold text-right">物价指数</th>
-                        <th className="py-2 px-2 font-semibold text-right">等效购买力(全美均价)</th>
-                        <th className="py-2 pl-2 font-semibold text-right">购买力评价</th>
+                        <th className="py-2 pr-2 font-semibold">综合排名 · 州 / 代表城市</th>
+                        <th className="py-2 px-2 font-semibold text-right">税+医保</th>
+                        <th className="py-2 px-2 font-semibold text-right">税保后剩余</th>
+                        <th className="py-2 px-2 font-semibold text-right">等效购买力 (COL)</th>
+                        <th className="py-2 px-2 font-semibold text-left">🍜 中餐 & 华人社区</th>
+                        <th className="py-2 pl-2 font-semibold text-right">华人综合评价</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 num">
@@ -1688,27 +1804,47 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
                             <td className="py-2 px-2 text-right font-semibold text-ink">
                               {fmtUsd(r.netDisp)}
                             </td>
-                            <td className="py-2 px-2 text-right text-muted">
-                              {sp.stateProfile.colIndex.toFixed(2)}x
-                            </td>
-                            <td className="py-2 px-2 text-right font-bold text-emerald-800">
-                              {fmtUsd(r.powerUsd)}/年
+                            <td className="py-2 px-2 text-right">
+                              <span className="font-bold text-emerald-800">{fmtUsd(r.powerUsd)}</span>
+                              <span className="text-[10px] text-muted ml-1">
+                                ({sp.stateProfile.colIndex.toFixed(2)}x)
+                              </span>
                               {!isSel && (
                                 <span
-                                  className={`ml-1.5 text-[10px] font-semibold ${
+                                  className={`block text-[10px] font-semibold ${
                                     diffPct >= 0 ? 'text-emerald-700' : 'text-rose-600'
                                   }`}
                                 >
-                                  ({diffPct >= 0 ? '+' : ''}
-                                  {Math.round(diffPct * 100)}%)
+                                  较当前 {diffPct >= 0 ? '+' : ''}
+                                  {Math.round(diffPct * 100)}%
                                 </span>
                               )}
+                            </td>
+                            <td className="py-2 px-2 font-sans" title={sp.stateProfile.chineseNote}>
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`num font-bold text-[11px] ${
+                                    sp.stateProfile.chineseScore >= 9
+                                      ? 'text-emerald-700'
+                                      : sp.stateProfile.chineseScore >= 8
+                                      ? 'text-teal-700'
+                                      : sp.stateProfile.chineseScore >= 7
+                                      ? 'text-amber-700'
+                                      : 'text-rose-600'
+                                  }`}
+                                >
+                                  {sp.stateProfile.chineseScore.toFixed(1)}/10
+                                </span>
+                                <span className="text-[11px] text-ink font-medium">
+                                  {sp.stateProfile.chineseTag}
+                                </span>
+                              </div>
                             </td>
                             <td className="py-2 pl-2 text-right font-sans">
                               <span
                                 className={`inline-block px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${r.gradeTone}`}
                               >
-                                {r.grade}
+                                {r.overallScore}分 · {r.grade}
                               </span>
                             </td>
                           </tr>
