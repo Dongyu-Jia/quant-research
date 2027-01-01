@@ -49,11 +49,6 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
 }) => {
   const isTooLow = plan.monthlyUsd < 350
   const isBuy = plan.housingMode === 'buy'
-  const housingItem = plan.items.find((i) => i.key === 'housing')
-  const monthlySavedByBuy = Math.max(
-    0,
-    plan.referenceMonthlyRentUsd - (housingItem?.monthlyUsd || 0)
-  )
   const minHomeUsd = Math.round((plan.baseHomePriceUsd * 0.25) / 5000) * 5000
   const maxHomeUsd = Math.round((plan.baseHomePriceUsd * 2.5) / 5000) * 5000
 
@@ -138,11 +133,9 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
                     <span className="text-2xl font-black text-white num">
                       {formatMoney(plan.homePriceUsd, currency)}
                     </span>
-                    {monthlySavedByBuy > 50 && (
-                      <span className="rounded-full bg-emerald-400/20 border border-emerald-300/35 px-2 py-0.5 text-[10px] font-extrabold text-emerald-200 num whitespace-nowrap">
-                        免房租 · 每月少领 {formatMoney(monthlySavedByBuy, currency, false)}
-                      </span>
-                    )}
+                    <span className="rounded-full bg-emerald-400/20 border border-emerald-300/35 px-2 py-0.5 text-[10px] font-extrabold text-emerald-200 whitespace-nowrap">
+                      免房租
+                    </span>
                   </div>
                 </div>
                 <span className="rounded-full bg-black/45 border border-white/15 px-2 py-0.5 text-[10px] font-bold text-amber-200 num whitespace-nowrap shrink-0">
