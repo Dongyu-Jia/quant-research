@@ -754,7 +754,12 @@ export const ALL_COUNTRIES: CountrySpec[] = [
         stampCode: 'US · AUS',
         medianIncomeUsd: 70_000,
         image: './scenes/city_austin.webp',
-        tierImages: sameCityTiers('./scenes/city_austin.webp'),
+        tierImages: {
+          x1: './scenes/ct_austin_x1.webp',
+          x2: './scenes/ct_austin_x2.webp',
+          x35: './scenes/ct_austin_x35.webp',
+          x7: './scenes/ct_austin_x7.webp',
+        },
         fallbackGrad: 'linear-gradient(180deg, #92400E 0%, #EA580C 52%, #0F172A 100%)',
         atmosphere: 'golden_motes',
         poeticLine: '零州所得税 · 大房子与高性价比科技慢城',
