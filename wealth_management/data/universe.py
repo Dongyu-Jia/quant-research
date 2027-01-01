@@ -28,6 +28,7 @@ CANDIDATE_CATALOG: list[dict[str, str]] = [
     {"ticker": "EEM", "name": "iShares MSCI Emerging Markets ETF", "asset_type": "ETF", "asset_class": "Intl Equity"},
     # Smart-Beta Factor & Option-Income ETFs
     {"ticker": "SCHD", "name": "Schwab US Dividend Equity ETF", "asset_type": "ETF", "asset_class": "Dividend & Income"},
+    {"ticker": "XLU", "name": "Utilities Select Sector SPDR Fund (Power & Utilities)", "asset_type": "ETF", "asset_class": "Dividend & Income"},
     {"ticker": "QQQI", "name": "NEOS Nasdaq-100 High Income ETF", "asset_type": "ETF", "asset_class": "Dividend & Income"},
     {"ticker": "QUAL", "name": "iShares MSCI USA Quality Factor ETF", "asset_type": "ETF", "asset_class": "Factor ETF"},
     {"ticker": "VLUE", "name": "iShares MSCI USA Value Factor ETF", "asset_type": "ETF", "asset_class": "Factor ETF"},

@@ -33,7 +33,21 @@ def test_spa_root_serves_html():
     r = client.get("/")
     assert r.status_code == 200
     assert "text/html" in r.headers.get("content-type", "")
-    assert "Quant Research" in r.text
+    assert "复利方舟" in r.text
+
+    # Unified single-port mount for Retirement Forever (`/retirement`)
+    r_ret_h = client.get("/retirement/api/health")
+    assert r_ret_h.status_code == 200
+    assert r_ret_h.json()["status"] == "ok"
+    r_ret_ui = client.get("/retirement/")
+    assert r_ret_ui.status_code == 200
+    assert "text/html" in r_ret_ui.headers.get("content-type", "")
+
+    # Viral Mobile Passport route (`/mobile/`)
+    r_mob = client.get("/mobile/")
+    assert r_mob.status_code == 200
+    assert "text/html" in r_mob.headers.get("content-type", "")
+    assert "退休护照" in r_mob.text
 
 
 def test_ibkr_live_port_interlock_blocks_unconfirmed_orders():

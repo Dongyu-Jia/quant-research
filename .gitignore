@@ -24,19 +24,27 @@ data/raw/
 wealth_management/data/cache/
 wealth_management/execution/audit_log.jsonl
 wealth_management/execution/paper_sim_state.json
+retirement_buckets/data/cache/*
+!retirement_buckets/data/cache/monthly_panel_v5.parquet
+!retirement_buckets/data/cache/dataset_meta_v5.json
 microstructure/.venv/
 microstructure/data/raw/
 microstructure/data/processed/
 microstructure/data/cost_ledger.jsonl
 *.parquet
+!retirement_buckets/data/cache/monthly_panel_v5.parquet
 *.h5
 *.csv
 *.db
 *.log
 
-# Frontend
+# Frontend & Cloudflare build outputs
 node_modules/
+.cloudflare/
+dist/
 wealth_management/ui/dist/
+retirement_buckets/ui/dist/
+retirement_buckets/mobile_ui/dist/
 *.tsbuildinfo
 
 # OS

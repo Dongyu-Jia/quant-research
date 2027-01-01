@@ -1,5 +1,11 @@
 .git
 .venv
+.cloudflare
+cloudflare
+node_modules
+dist
+docs
+microstructure
 __pycache__
 *.pyc
 .pytest_cache
@@ -8,4 +14,12 @@ __pycache__
 wealth_management/data/cache
 wealth_management/ui/node_modules
 wealth_management/ui/dist
+retirement_buckets/ui/node_modules
+retirement_buckets/ui/dist
+retirement_buckets/mobile_ui/node_modules
+retirement_buckets/mobile_ui/dist
+retirement_buckets/mobile_ui/.cloudflare
+retirement_buckets/data/cache/*
+!retirement_buckets/data/cache/monthly_panel_v5.parquet
+!retirement_buckets/data/cache/dataset_meta_v5.json
 .DS_Store

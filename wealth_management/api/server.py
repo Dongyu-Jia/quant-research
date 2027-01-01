@@ -8,7 +8,7 @@ import secrets
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from wealth_management.api.schemas import (
@@ -637,6 +637,37 @@ def api_playground_analyze(req: PlaygroundAnalyzeRequest) -> dict:
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+
+# Mount Retirement Forever (`retirement_buckets`) seamlessly at `/retirement` under the same single-port website
+try:
+    from retirement_buckets.api.server import app as retirement_app
+    from retirement_buckets.config import RB_ROOT as _RB_ROOT
+
+    app.mount("/retirement", retirement_app)
+
+    _MOBILE_DIST_DIR = _RB_ROOT / "mobile_ui" / "dist"
+    if (_MOBILE_DIST_DIR / "assets").exists():
+        app.mount(
+            "/mobile/assets",
+            StaticFiles(directory=str(_MOBILE_DIST_DIR / "assets")),
+            name="root_mobile_assets",
+        )
+
+    @app.get("/mobile")
+    def redirect_root_mobile():
+        return RedirectResponse(url="/mobile/", status_code=307)
+
+    @app.get("/mobile/{full_path:path}")
+    def serve_root_mobile(full_path: str):
+        candidate = _MOBILE_DIST_DIR / full_path
+        if full_path and candidate.is_file():
+            return FileResponse(str(candidate))
+        idx = _MOBILE_DIST_DIR / "index.html"
+        if idx.exists():
+            return FileResponse(str(idx))
+        raise HTTPException(status_code=404, detail="Mobile app not built yet")
+except Exception as _exc:  # pragma: no cover - optional if retirement_buckets unavailable
+    pass
 
 # Serve built React frontend from single port when `wealth_management/ui/dist` exists
 UI_DIST_DIR = WM_ROOT / "ui" / "dist"

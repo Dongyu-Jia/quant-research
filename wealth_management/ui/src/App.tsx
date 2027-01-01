@@ -11,7 +11,9 @@ import {
   LineChart,
   Save,
   Send,
+  ShieldCheck,
   Trash2,
+  TrendingUp,
   X,
 } from 'lucide-react'
 import {
@@ -50,6 +52,7 @@ import type {
   ValuationMetric,
 } from './types'
 
+type SuiteId = 'wealth' | 'retirement'
 type TabId = 'universe' | 'risk' | 'mu' | 'solver' | 'backtest' | 'execution' | 'playground'
 
 const DEFAULT_TICKERS = [
@@ -68,6 +71,31 @@ const NAV_ITEMS: { id: TabId; num: string; label: string; sub: string; icon: Rea
 ]
 
 export default function App() {
+  const [suite, setSuite] = useState<SuiteId>(() => {
+    if (typeof window !== 'undefined') {
+      const p = new URLSearchParams(window.location.search).get('suite')
+      if (p === 'retirement') return 'retirement'
+    }
+    return 'wealth'
+  })
+  const [retirementMounted, setRetirementMounted] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('suite') === 'retirement'
+    }
+    return false
+  })
+
+  const switchSuite = (next: SuiteId) => {
+    setSuite(next)
+    if (next === 'retirement') setRetirementMounted(true)
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href)
+      if (next === 'retirement') url.searchParams.set('suite', 'retirement')
+      else url.searchParams.delete('suite')
+      window.history.replaceState({}, '', url.toString())
+    }
+  }
+
   const [activeTab, setActiveTab] = useState<TabId>('universe')
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null)
   const [rfRate, setRfRate] = useState<number>(0.045)
@@ -734,12 +762,95 @@ export default function App() {
   ])
 
   return (
-    <div className="min-h-screen flex bg-canvas text-ink">
+    <div className="min-h-screen flex flex-col bg-canvas text-ink">
+      {/* Unified Full-Lifecycle Top Suite Navigation Bar: 复利方舟 (财富增厚 × 退休永续) */}
+      <div className="h-12 shrink-0 sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 px-4 sm:px-5 flex items-center justify-between gap-3 shadow-sm">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-7 h-7 rounded-md bg-gradient-to-br from-teal-500 to-blue-600 flex items-center justify-center shadow-sm shrink-0">
+            <Layers className="w-4 h-4 text-white" />
+          </div>
+          <div className="leading-tight truncate">
+            <span className="text-sm font-bold tracking-tight text-white">复利方舟</span>
+            <span className="hidden sm:inline text-[11px] text-slate-400 ml-2">
+              Compounding Ark · 全周期个人量化财富平台
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 bg-slate-800/90 p-1 rounded-lg border border-slate-700/80">
+          <button
+            type="button"
+            onClick={() => switchSuite('wealth')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+              suite === 'wealth'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5" />
+            <span>财富增厚</span>
+            <span className={`hidden md:inline text-[10px] font-normal ${suite === 'wealth' ? 'text-blue-100' : 'text-slate-400'}`}>
+              积累期
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => switchSuite('retirement')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+              suite === 'retirement'
+                ? 'bg-teal-600 text-white shadow-sm'
+                : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>退休永续</span>
+            <span className={`hidden md:inline text-[10px] font-normal ${suite === 'retirement' ? 'text-teal-100' : 'text-slate-400'}`}>
+              提款期
+            </span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <a
+            href="/mobile/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-semibold transition-colors shadow-sm"
+            title="打开适合手机与朋友圈传播的动画趣味版：退休护照"
+          >
+            <span>🛂</span>
+            <span>退休护照</span>
+            <span className="hidden sm:inline text-[10px] text-rose-100 font-normal">手机版</span>
+          </a>
+          <div className="hidden xl:flex items-center gap-2 text-[11px] text-slate-400">
+            {suite === 'wealth' ? (
+              <span>估值引擎 · 协方差去噪 · 凯利求解 · 实盘执行</span>
+            ) : (
+              <span>最小本金双轨寻优 · 分红优先双桶 · 超额纯 CAGR</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Pillar 2: 退休永续 · Retirement Forever (kept alive once visited for 0ms instant switching) */}
+      {retirementMounted && (
+        <div className={suite === 'retirement' ? 'flex-1 flex flex-col' : 'hidden'}>
+          <iframe
+            src="/retirement/?embedded=1"
+            title="退休永续 · Retirement Forever"
+            className="w-full flex-1 border-0 bg-[#FAF9F6]"
+            style={{ minHeight: 'calc(100vh - 3rem)' }}
+          />
+        </div>
+      )}
+
+      {/* Pillar 1: 财富增厚 · Wealth Growth */}
+      <div className={suite === 'wealth' ? 'flex-1 flex min-w-0' : 'hidden'}>
       {/* Left Navigation Rail */}
-      <aside className="w-64 shrink-0 bg-surface border-r border-slate-200 flex flex-col sticky top-0 h-screen">
-        <div className="px-4 py-3.5 border-b border-slate-200">
-          <div className="text-sm font-bold tracking-tight text-ink">Quant Research</div>
-          <div className="text-xs text-muted mt-0.5">轨道 1 · 量化财富管理工作台</div>
+      <aside className="w-64 shrink-0 bg-surface border-r border-slate-200 flex flex-col sticky top-12 h-[calc(100vh-3rem)]">
+        <div className="px-4 py-3 border-b border-slate-200">
+          <div className="text-sm font-bold tracking-tight text-ink">财富增厚 · Wealth Growth</div>
+          <div className="text-xs text-muted mt-0.5">积累期 · 多源投研与组合管理</div>
         </div>
 
         {/* Strategy Manager Card (1->5 Single Unified Strategy Switcher) */}
@@ -887,7 +998,7 @@ export default function App() {
       {/* Main Content Area */}
       <main className="flex-1 min-w-0 flex flex-col">
         {/* Top Context Header */}
-        <header className="sticky top-0 z-10 bg-surface/95 backdrop-blur border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <header className="sticky top-12 z-10 bg-surface/95 backdrop-blur border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           {activeTab === 'playground' ? (
             <>
               <div className="flex items-center gap-2 text-xs text-muted">
@@ -1197,6 +1308,7 @@ export default function App() {
           </div>
         </div>
       )}
+      </div>
     </div>
   )
 }
