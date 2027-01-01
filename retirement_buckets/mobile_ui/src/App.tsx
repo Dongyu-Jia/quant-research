@@ -5,7 +5,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  ExternalLink,
   Rocket,
   Share2,
   ShieldCheck,
@@ -1413,39 +1412,6 @@ export default function App() {
                   🔥 努力吧少年！点下方生成海报发圈立个 Flag
                 </div>
               </div>
-
-              {/* Full Website Entry ("需要更多功能可以访问网站") */}
-              {(() => {
-                const isUnderMobilePath =
-                  typeof window !== 'undefined' &&
-                  window.location.pathname.startsWith('/mobile')
-                const fullSiteHref = isUnderMobilePath ? '/' : ''
-                return (
-                  <div className="rounded-2xl bg-white/8 border border-white/15 px-4 py-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-black text-white">
-                        🖥️ 需要更多功能？欢迎访问完整版网站
-                      </div>
-                      <p className="text-[10.5px] text-slate-300 mt-0.5 leading-snug">
-                        自定义投资标的、财富增厚策略、多方案深度寻优与专业回测
-                      </p>
-                    </div>
-                    {fullSiteHref ? (
-                      <a
-                        href={fullSiteHref}
-                        className="shrink-0 inline-flex items-center gap-1 rounded-full bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-300/45 px-3 py-1.5 text-[11px] font-black text-emerald-200 whitespace-nowrap active:scale-95 transition-transform"
-                      >
-                        访问网站
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    ) : (
-                      <span className="shrink-0 rounded-full bg-white/10 border border-white/20 px-2.5 py-1 text-[10px] font-bold text-amber-200 whitespace-nowrap">
-                        同域接入中
-                      </span>
-                    )}
-                  </div>
-                )
-              })()}
 
               {/* Quiet Backtest Note */}
               <div className="pt-1">
