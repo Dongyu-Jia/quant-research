@@ -58,7 +58,7 @@ import type {
 } from './types'
 
 type SuiteId = 'wealth' | 'retirement' | 'tax'
-type RetirementSubView = 'planner' | 'passport'
+type RetirementSubView = 'planner' | 'passport' | 'atlas'
 type TabId = 'universe' | 'risk' | 'mu' | 'solver' | 'backtest' | 'execution' | 'playground'
 
 const DEFAULT_TICKERS = [
@@ -87,14 +87,17 @@ export default function App() {
   })
   const [retirementSubView, setRetirementSubView] = useState<RetirementSubView>(() => {
     if (typeof window !== 'undefined') {
-      return new URLSearchParams(window.location.search).get('view') === 'passport' ? 'passport' : 'planner'
+      const v = new URLSearchParams(window.location.search).get('view')
+      if (v === 'passport') return 'passport'
+      if (v === 'atlas') return 'atlas'
     }
     return 'planner'
   })
   const [retirementMounted, setRetirementMounted] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search)
-      return sp.get('suite') === 'retirement' && sp.get('view') !== 'passport'
+      const v = sp.get('view')
+      return sp.get('suite') === 'retirement' && v !== 'passport' && v !== 'atlas'
     }
     return false
   })
@@ -102,6 +105,13 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search)
       return sp.get('suite') === 'retirement' && sp.get('view') === 'passport'
+    }
+    return false
+  })
+  const [atlasMounted, setAtlasMounted] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search)
+      return sp.get('suite') === 'retirement' && sp.get('view') === 'atlas'
     }
     return false
   })
@@ -119,6 +129,7 @@ export default function App() {
     if (next === 'retirement') {
       if (nextRetView) setRetirementSubView(nextRetView)
       if (effectiveView === 'passport') setPassportMounted(true)
+      else if (effectiveView === 'atlas') setAtlasMounted(true)
       else setRetirementMounted(true)
     }
     if (next === 'tax') setTaxMounted(true)
@@ -126,7 +137,7 @@ export default function App() {
       const url = new URL(window.location.href)
       if (next === 'retirement') {
         url.searchParams.set('suite', 'retirement')
-        if (effectiveView === 'passport') url.searchParams.set('view', 'passport')
+        if (effectiveView === 'passport' || effectiveView === 'atlas') url.searchParams.set('view', effectiveView)
         else url.searchParams.delete('view')
       } else if (next === 'tax') {
         url.searchParams.set('suite', 'tax')
@@ -1148,10 +1159,30 @@ export default function App() {
                   全球41城互动 · 分享海报
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={() => switchSuite('retirement', 'atlas')}
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+                  retirementSubView === 'atlas'
+                    ? 'bg-amber-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-ink hover:bg-white/70'
+                }`}
+              >
+                <span>🗺️ 等退休金额图</span>
+                <span className={`hidden md:inline text-[10px] font-normal ${retirementSubView === 'atlas' ? 'text-amber-100' : 'text-slate-400'}`}>
+                  输金额看全球生活Style
+                </span>
+              </button>
             </div>
 
             <a
-              href={retirementSubView === 'passport' ? '/mobile/' : '/retirement/'}
+              href={
+                retirementSubView === 'passport'
+                  ? '/mobile/'
+                  : retirementSubView === 'atlas'
+                    ? '/mobile/atlas'
+                    : '/retirement/'
+              }
               target="_blank"
               rel="noopener noreferrer"
               className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-muted hover:text-ink px-2 py-1 rounded border border-slate-200 bg-canvas hover:bg-subtle transition-colors"
@@ -1186,6 +1217,25 @@ export default function App() {
                   src="/mobile/"
                   title="退休护照 · 全球41城互动"
                   className="w-full flex-1 border-0 bg-[#090D16] min-h-[calc(100dvh-8.8rem)] md:min-h-0"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Sub-view 3: Iso-Capital Retirement Atlas (Input capital -> global lifestyle styles) */}
+          {atlasMounted && (
+            <div
+              className={
+                retirementSubView === 'atlas'
+                  ? 'flex-1 flex flex-col items-center justify-center bg-[#050B14] md:py-5 md:px-4 min-h-[calc(100dvh-8.8rem)] md:min-h-[calc(100dvh-6.2rem)]'
+                  : 'hidden'
+              }
+            >
+              <div className="w-full flex-1 md:flex-none md:w-[440px] md:h-[min(860px,calc(100dvh-8.2rem))] md:rounded-[28px] md:border-[6px] md:border-slate-700/80 md:shadow-2xl overflow-hidden bg-[#08111E] flex flex-col">
+                <iframe
+                  src="/mobile/atlas"
+                  title="等退休金额图 · 全球城市生活Style"
+                  className="w-full flex-1 border-0 bg-[#08111E] min-h-[calc(100dvh-8.8rem)] md:min-h-0"
                 />
               </div>
             </div>

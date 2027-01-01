@@ -672,6 +672,13 @@ export default function App() {
                   <span>🛂 开启我的退休护照测算</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
+                <a
+                  href="./atlas.html"
+                  className="w-full flex items-center justify-center gap-1.5 rounded-full bg-black/48 backdrop-blur-md border border-amber-200/35 text-amber-100 py-3 text-[13px] font-black active:scale-[0.98] transition-transform"
+                >
+                  <span>🗺️ 已有预算？直接看「等退休金额图」</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </a>
                 <div className="text-center text-[10.5px] text-white/65">
                   选城定档 → 确认月度开销 → 生成仓位 → 查看 27 年实盘回测
                 </div>

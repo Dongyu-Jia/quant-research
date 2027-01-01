@@ -653,6 +653,22 @@ try:
             name="root_mobile_assets",
         )
 
+    @app.get("/atlas")
+    @app.get("/atlas/")
+    @app.get("/mobile/atlas/")
+    def redirect_root_atlas():
+        return RedirectResponse(url="/mobile/atlas", status_code=307)
+
+    @app.get("/mobile/atlas")
+    def serve_root_mobile_atlas():
+        atlas_idx = _MOBILE_DIST_DIR / "atlas.html"
+        if atlas_idx.exists():
+            return FileResponse(str(atlas_idx))
+        idx = _MOBILE_DIST_DIR / "index.html"
+        if idx.exists():
+            return FileResponse(str(idx))
+        raise HTTPException(status_code=404, detail="Mobile atlas not built yet")
+
     @app.get("/mobile")
     def redirect_root_mobile():
         return RedirectResponse(url="/mobile/", status_code=307)

@@ -60,7 +60,7 @@ export const ThumbOnlySlider: React.FC<ThumbOnlySliderProps> = ({
       aria-valuenow={clamped}
     >
       {/* Passive visual track (pointer-events-none so vertical scroll never triggers a jump) */}
-      <div className="w-full h-1.5 rounded-full bg-white/18 overflow-hidden">
+      <div className="w-full h-2 rounded-full bg-white/25 ring-1 ring-white/10 overflow-hidden">
         <div
           className="h-full rounded-full transition-[width] duration-75"
           style={{
