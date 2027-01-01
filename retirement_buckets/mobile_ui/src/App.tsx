@@ -730,8 +730,8 @@ export default function App() {
                 </button>
 
                 {openDropdown === 'country' && (
-                  <div className="absolute left-0 right-0 bottom-full mb-2 z-40 rounded-3xl bg-slate-950/95 backdrop-blur-2xl border border-white/20 p-2.5 shadow-[0_18px_48px_rgba(0,0,0,0.75)] max-h-[270px] overflow-y-auto no-scrollbar anim-fade-up">
-                    <div className="grid grid-cols-2 gap-1.5">
+                  <div className="absolute left-0 right-0 bottom-full mb-2 z-40 rounded-3xl bg-slate-950/38 backdrop-blur-md border border-white/25 p-2 shadow-[0_14px_38px_rgba(0,0,0,0.45)] max-h-[260px] overflow-y-auto no-scrollbar anim-fade-up">
+                    <div className="grid grid-cols-3 gap-1.5">
                       {COUNTRIES.map((c) => {
                         const active = c.id === countryId
                         return (
@@ -742,22 +742,22 @@ export default function App() {
                               handleSelectCountry(c.id)
                               setOpenDropdown(null)
                             }}
-                            className={`flex items-center justify-between gap-1.5 px-3 py-2.5 rounded-2xl text-left transition-all ${
+                            className={`flex items-center justify-between gap-1 px-2 py-2 rounded-2xl text-left transition-all active:scale-95 ${
                               active
-                                ? 'bg-white text-slate-950 font-black shadow-md'
-                                : 'bg-white/8 text-white hover:bg-white/15'
+                                ? 'bg-white/95 text-slate-950 font-black shadow-md'
+                                : 'bg-black/26 border border-white/14 text-white hover:bg-black/42'
                             }`}
                           >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-base leading-none shrink-0">{c.flag}</span>
-                              <span className="text-xs font-extrabold truncate">{c.name}</span>
+                            <div className="flex items-center gap-1 min-w-0">
+                              <span className="text-sm leading-none shrink-0">{c.flag}</span>
+                              <span className="text-[11px] font-extrabold truncate">{c.name}</span>
                             </div>
                             <span
-                              className={`text-[10px] num shrink-0 ${
-                                active ? 'text-slate-700 font-bold' : 'text-slate-300'
+                              className={`text-[9.5px] num shrink-0 ${
+                                active ? 'text-slate-700 font-bold' : 'text-white/75'
                               }`}
                             >
-                              {c.cities.length}城
+                              {c.cities.length}
                             </span>
                           </button>
                         )
@@ -767,7 +767,7 @@ export default function App() {
                 )}
               </div>
 
-              {/* Compact City Chips: smaller tactile pills directly visible for fast 1-tap switching */}
+              {/* Compact City Chips: 5-column dense grid for multi-city countries */}
               <div className="space-y-1.5 relative">
                 <div className="flex items-center justify-between text-[11px] px-1">
                   <span className="font-bold text-white/85">
@@ -776,21 +776,26 @@ export default function App() {
                 </div>
 
                 <div
-                  className={`grid gap-1.5 max-h-[168px] overflow-y-auto no-scrollbar pr-0.5 ${
+                  className={`grid max-h-[172px] overflow-y-auto no-scrollbar pr-0.5 ${
                     country.cities.length === 1
-                      ? 'grid-cols-1'
+                      ? 'grid-cols-1 gap-1.5'
                       : country.cities.length === 2
-                      ? 'grid-cols-2'
-                      : country.cities.length >= 7
-                      ? 'grid-cols-4'
-                      : 'grid-cols-3'
+                      ? 'grid-cols-2 gap-1.5'
+                      : country.cities.length === 3
+                      ? 'grid-cols-3 gap-1.5'
+                      : country.cities.length === 4
+                      ? 'grid-cols-4 gap-1.5'
+                      : 'grid-cols-5 gap-1'
                   }`}
                 >
                   {country.cities.map((ct) => {
                     const active = ct.id === city.id
                     const single = country.cities.length === 1
-                    const dense = country.cities.length >= 7
+                    const fiveCol = country.cities.length >= 5
                     const cityBaseAnnual = getCityBaseAnnualUsd(country.id, ct.id)
+                    const chipCityName = fiveCol
+                      ? ct.name.split(/[/·]/)[0].trim()
+                      : ct.name
                     return (
                       <button
                         key={ct.id}
@@ -799,25 +804,25 @@ export default function App() {
                           handleSelectCity(ct.id)
                           setOpenDropdown(null)
                         }}
-                        className={`rounded-xl backdrop-blur-md text-left transition-all active:scale-95 ${
+                        className={`rounded-xl backdrop-blur-md transition-all active:scale-95 ${
                           single
-                            ? 'flex items-center justify-between px-3.5 py-2.5'
-                            : dense
-                            ? 'px-2 py-1.5'
-                            : 'px-2.5 py-1.5'
+                            ? 'flex items-center justify-between text-left px-3.5 py-2.5'
+                            : fiveCol
+                            ? 'text-center px-1 py-1.5'
+                            : 'text-left px-2.5 py-1.5'
                         } ${
                           active
                             ? 'bg-amber-300 text-slate-950 shadow-md'
-                            : 'bg-black/48 text-white border border-white/18 hover:bg-black/62'
+                            : 'bg-black/40 text-white border border-white/18 hover:bg-black/56'
                         }`}
                       >
                         <div className="min-w-0">
                           <div
                             className={`font-black truncate leading-tight ${
-                              dense ? 'text-[11px]' : 'text-[11.5px]'
+                              fiveCol ? 'text-[10.5px]' : 'text-[11.5px]'
                             }`}
                           >
-                            {ct.name}
+                            {chipCityName}
                           </div>
                           {single && (
                             <div className="text-[10px] font-semibold text-slate-800 truncate mt-0.5">
@@ -829,13 +834,13 @@ export default function App() {
                           className={`font-extrabold num truncate leading-tight ${
                             single
                               ? 'shrink-0 ml-2 text-[11px]'
-                              : dense
+                              : fiveCol
                               ? 'text-[9px] mt-0.5'
                               : 'text-[9.5px] mt-0.5'
                           } ${active ? 'text-slate-900' : 'text-emerald-300'}`}
                         >
                           {formatMoney(cityBaseAnnual, currency)}
-                          {!dense && '/年'}
+                          {!fiveCol && '/年'}
                         </div>
                       </button>
                     )
