@@ -138,13 +138,16 @@ export default function App() {
   })
   const [countryId, setCountryId] = useState<CountryId>(() => {
     const c = initialParams.get('c') as CountryId | null
-    return c && COUNTRIES.some((x) => x.id === c) ? c : 'thailand'
+    return c && COUNTRIES.some((x) => x.id === c) ? c : 'china'
   })
   const [cityId, setCityId] = useState<string>(() => {
     const c = initialParams.get('c') as CountryId | null
-    const ct = COUNTRIES.find((x) => x.id === c) || COUNTRIES[0]
+    const targetCountryId = c && COUNTRIES.some((x) => x.id === c) ? c : 'china'
+    const ct = COUNTRIES.find((x) => x.id === targetCountryId) || COUNTRIES[0]
     const cid = initialParams.get('city')
-    return cid && ct.cities.some((x) => x.id === cid) ? cid : ct.cities[0].id
+    if (cid && ct.cities.some((x) => x.id === cid)) return cid
+    if (ct.id === 'china' && ct.cities.some((x) => x.id === 'shanghai')) return 'shanghai'
+    return ct.cities[0].id
   })
   const [tierId, setTierId] = useState<LifestyleTierId>(() => {
     const t = initialParams.get('t') as LifestyleTierId | null
