@@ -8,6 +8,7 @@ interface ThumbOnlySliderProps {
   color?: string
   ariaLabel: string
   onChange: (nextVal: number) => void
+  onDragChange?: (dragging: boolean) => void
 }
 
 /**
@@ -22,9 +23,15 @@ export const ThumbOnlySlider: React.FC<ThumbOnlySliderProps> = ({
   color = '#FCD34D',
   ariaLabel,
   onChange,
+  onDragChange,
 }) => {
   const trackRef = useRef<HTMLDivElement | null>(null)
   const [dragging, setDragging] = useState(false)
+
+  const setDragState = (next: boolean) => {
+    setDragging(next)
+    onDragChange?.(next)
+  }
 
   const clamped = Math.max(min, Math.min(max, value))
   const ratio = max > min ? (clamped - min) / (max - min) : 0
@@ -71,7 +78,7 @@ export const ThumbOnlySlider: React.FC<ThumbOnlySliderProps> = ({
         onPointerDown={(e) => {
           e.stopPropagation()
           e.currentTarget.setPointerCapture(e.pointerId)
-          setDragging(true)
+          setDragState(true)
         }}
         onPointerMove={(e) => {
           if (!dragging) return
@@ -84,9 +91,9 @@ export const ThumbOnlySlider: React.FC<ThumbOnlySliderProps> = ({
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             e.currentTarget.releasePointerCapture(e.pointerId)
           }
-          setDragging(false)
+          setDragState(false)
         }}
-        onPointerCancel={() => setDragging(false)}
+        onPointerCancel={() => setDragState(false)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
             e.preventDefault()

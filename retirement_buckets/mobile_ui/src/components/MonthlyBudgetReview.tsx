@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, ChevronRight, Home, KeyRound, RotateCcw } from 'lucide-react'
 import type {
   BudgetCategoryKey,
@@ -70,6 +70,84 @@ const DYNAMIC_CARD_COPY: Record<
   },
 }
 
+const CARD_ART_LEVELS = [1, 2, 3, 4, 5] as const
+
+interface CardSceneBackdropProps {
+  categoryKey: BudgetCategoryKey
+  level: 1 | 2 | 3 | 4 | 5
+  isFocused: boolean
+  isZero: boolean
+}
+
+/**
+ * Full-bleed 5-layer crossfade background plate across the entire budget card:
+ * - Covers 100% of the card cleanly with ZERO left/right split seams
+ * - Pre-mounted 5-tier WebP stack crossfades smoothly with ZERO remount flash while sliding
+ * - Uniform atmospheric dark scrim keeps all text, price, and slider effortlessly crisp
+ * - At rest: calm twilight-graded editorial backdrop; on drag (+720ms linger): lifts & sharpens into cinema clarity
+ */
+const CardSceneBackdrop: React.FC<CardSceneBackdropProps> = ({
+  categoryKey,
+  level,
+  isFocused,
+  isZero,
+}) => {
+  return (
+    <div
+      className="pointer-events-none absolute inset-0 overflow-hidden"
+      aria-hidden="true"
+    >
+      {CARD_ART_LEVELS.map((lvl) => {
+        const active = lvl === level
+        const opacity = active ? (isZero ? 0.16 : isFocused ? 0.96 : 0.72) : 0
+        const scale = active ? (isFocused ? 1.04 : 1.01) : 1.07
+        const filter = isZero
+          ? 'grayscale(1) blur(1.2px) brightness(0.45)'
+          : isFocused
+          ? 'blur(0px) saturate(1.02) brightness(0.92) contrast(1.04)'
+          : active
+          ? 'blur(0.6px) saturate(0.84) brightness(0.78) contrast(1.03)'
+          : 'saturate(0.84) brightness(0.78)'
+
+        return (
+          <img
+            key={lvl}
+            src={`./scenes/card_${categoryKey}_l${lvl}.webp`}
+            alt=""
+            loading="eager"
+            decoding="async"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none'
+            }}
+            className="absolute inset-0 w-full h-full object-cover object-center will-change-[opacity,transform]"
+            style={{
+              opacity,
+              transform: `scale(${scale})`,
+              filter,
+              transition:
+                'opacity 460ms cubic-bezier(0.22, 1, 0.36, 1), transform 620ms cubic-bezier(0.22, 1, 0.36, 1), filter 380ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+          />
+        )
+      })}
+      {/* Uniform cinematic gradient scrim so title, copy, price & slider always stay crystal-clear */}
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(6,10,20,0.48) 0%, rgba(7,12,24,0.26) 48%, rgba(5,9,18,0.56) 100%)',
+        }}
+      />
+      {/* Resting calm veil — lifts smoothly via GPU opacity when actively dragging */}
+      <div
+        className={`absolute inset-0 bg-slate-950/32 transition-opacity duration-300 ${
+          isFocused ? 'opacity-0' : 'opacity-100'
+        }`}
+      />
+    </div>
+  )
+}
+
 interface MonthlyBudgetReviewProps {
   country: CountrySpec
   city: CitySpec
@@ -104,6 +182,32 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
   currency,
   onConfirm,
 }) => {
+  const [focusedKey, setFocusedKey] = useState<BudgetCategoryKey | null>(null)
+  const lingerTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (lingerTimerRef.current !== null) {
+        window.clearTimeout(lingerTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleSliderDrag = (key: BudgetCategoryKey, dragging: boolean) => {
+    if (lingerTimerRef.current !== null) {
+      window.clearTimeout(lingerTimerRef.current)
+      lingerTimerRef.current = null
+    }
+    if (dragging) {
+      setFocusedKey(key)
+    } else {
+      lingerTimerRef.current = window.setTimeout(() => {
+        setFocusedKey((prev) => (prev === key ? null : prev))
+        lingerTimerRef.current = null
+      }, 720)
+    }
+  }
+
   const isTooLow = plan.monthlyUsd < 350
   const isBuy = plan.housingMode === 'buy'
   const minHomeUsd = Math.round((plan.baseHomePriceUsd * 0.25) / 5000) * 5000
@@ -213,6 +317,7 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
                   value={homePriceScale}
                   color="#FCD34D"
                   onChange={onChangeHomePriceScale}
+                  onDragChange={(d) => handleSliderDrag('housing', d)}
                 />
                 <span className="text-[9.5px] text-slate-300 num shrink-0">
                   {formatMoney(maxHomeUsd, currency)}
@@ -297,7 +402,7 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
               1,
               Math.min(5, Math.round(rawLevel))
             ) as 1 | 2 | 3 | 4 | 5
-            const cardArtSrc = hasCardArt ? `./scenes/card_${it.key}_l${clampedLevel}.webp` : ''
+            const isDraggingThis = focusedKey === it.key
             const useDynamicCopy = clampedLevel !== tierBaseLevel
             const activeHeadline = useDynamicCopy
               ? DYNAMIC_CARD_COPY[it.key][clampedLevel].headline
@@ -309,34 +414,32 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
             return (
               <div
                 key={it.key}
-                className={`relative overflow-hidden rounded-2xl border px-3.5 py-2.5 space-y-1.5 transition-colors ${
-                  modified
-                    ? 'bg-black/58 border-amber-300/35'
-                    : 'bg-black/48 border-white/12'
+                className={`relative overflow-hidden rounded-2xl border px-3.5 py-2.5 space-y-1.5 backdrop-blur-md transition-[background-color,border-color,box-shadow] duration-300 ${
+                  isDraggingThis
+                    ? 'bg-slate-950/35 border-amber-300/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_28px_rgba(0,0,0,0.42)]'
+                    : modified
+                    ? 'bg-slate-950/60 border-amber-300/32 shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]'
+                    : 'bg-slate-950/58 border-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
                 }`}
               >
-                {/* Right-side smoothly cross-fading lifestyle backdrop artwork */}
-                {hasCardArt && (
-                  <div className="pointer-events-none absolute inset-y-0 right-0 w-[58%] overflow-hidden">
-                    <img
-                      key={cardArtSrc}
-                      src={cardArtSrc}
-                      alt=""
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none'
-                      }}
-                      className={`w-full h-full object-cover object-center transition-all duration-300 ${
-                        isZero ? 'opacity-10 grayscale' : 'opacity-60'
-                      }`}
-                    />
-                    <div
-                      className="absolute inset-0"
-                      style={{
-                        background:
-                          'linear-gradient(90deg, rgba(10,14,24,0.98) 0%, rgba(10,14,24,0.72) 42%, rgba(10,14,24,0.20) 100%)',
-                      }}
-                    />
-                  </div>
+                {/* Full-card seamlessly crossfading lifestyle background plate */}
+                {hasCardArt ? (
+                  <CardSceneBackdrop
+                    categoryKey={it.key}
+                    level={clampedLevel}
+                    isFocused={isDraggingThis}
+                    isZero={isZero}
+                  />
+                ) : (
+                  <div
+                    className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+                    style={{
+                      background: `linear-gradient(135deg, rgba(15,23,42,0.82) 0%, rgba(14,116,144,${
+                        isZero ? 0.05 : 0.14 + clampedLevel * 0.045
+                      }) 58%, rgba(30,41,59,0.86) 100%)`,
+                    }}
+                    aria-hidden="true"
+                  />
                 )}
 
                 <div className="relative z-10 flex items-center justify-between gap-2">
@@ -347,37 +450,43 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
                     />
                     <span className="text-sm leading-none">{it.emoji}</span>
                     <span className="text-xs font-black text-white">{it.label}</span>
-                    <span className="rounded-full bg-white/12 backdrop-blur-sm px-1.5 py-0.5 text-[9.5px] font-bold text-slate-100 num">
+                    <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-200 num">
                       {pctNum}%
                     </span>
                     {modified && (
-                      <span className="rounded-full bg-amber-300/25 backdrop-blur-sm px-1.5 py-0.5 text-[9px] font-extrabold text-amber-200 num">
+                      <span className="rounded-full bg-amber-300/20 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-200 num">
                         {isZero ? '免此项' : `${it.scale.toFixed(2).replace(/\.00$/, '')}×`}
                       </span>
                     )}
                     {isBuyHousingRow && (
-                      <span className="rounded-full bg-sky-400/25 backdrop-blur-sm px-1.5 py-0.5 text-[9px] font-bold text-sky-100">
+                      <span className="rounded-full bg-sky-400/20 px-1.5 py-0.5 text-[9px] font-bold text-sky-100">
                         随房价联动
                       </span>
                     )}
                   </div>
                   <span
-                    className={`text-sm font-black num whitespace-nowrap shrink-0 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] ${
+                    className={`rounded-full bg-slate-950/58 backdrop-blur-sm border border-white/10 px-2.5 py-0.5 text-[13px] font-black num whitespace-nowrap shrink-0 transition-colors ${
                       isZero ? 'text-slate-400' : 'text-emerald-300'
                     }`}
                   >
                     {formatMoney(it.monthlyUsd, currency, false)}
-                    <span className="text-[10px] text-slate-200 font-semibold">/月</span>
+                    <span className="text-[10px] text-slate-200/85 font-semibold">/月</span>
                   </span>
                 </div>
 
-                <div className="relative z-10 text-[10.5px] text-slate-200/95 leading-snug pl-3.5 drop-shadow-[0_1px_4px_rgba(0,0,0,0.75)]">
+                <div className="relative z-10 text-[10.5px] text-slate-200/95 leading-snug pl-3.5 pr-1 drop-shadow-[0_1px_6px_rgba(2,6,23,0.9)]">
                   {isZero ? (
                     <span className="text-slate-400">已调为 0（暂无需此项支出）</span>
                   ) : (
                     <>
-                      <span className="font-bold text-amber-200">{activeHeadline}</span>
-                      <span className="text-slate-300"> · </span>
+                      <span
+                        className={`font-bold transition-colors duration-200 ${
+                          isDraggingThis ? 'text-amber-100' : 'text-amber-200'
+                        }`}
+                      >
+                        {activeHeadline}
+                      </span>
+                      <span className="text-slate-300/80"> · </span>
                       <span>{activeDetail}</span>
                       {isBuyHousingRow && (
                         <div className="text-[10px] text-sky-200/95 mt-0.5 num">
@@ -393,7 +502,7 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
                 {/* Direct Per-Item Thumb-Only Slider (hidden for Buy Housing since it's driven by Home Price above) */}
                 {!isBuyHousingRow && (
                   <div className="relative z-10 flex items-center gap-2.5 pl-3.5 pt-0.5">
-                    <span className="text-[9.5px] text-slate-300 num shrink-0">0</span>
+                    <span className="text-[9.5px] text-slate-300/90 num shrink-0">0</span>
                     <ThumbOnlySlider
                       ariaLabel={`拖动圆点调节${it.label}预算`}
                       min={0}
@@ -402,8 +511,11 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
                       value={it.scale}
                       color={it.color}
                       onChange={(val) => onChangeCategoryScale(it.key, val)}
+                      onDragChange={(d) => handleSliderDrag(it.key, d)}
                     />
-                    <span className="text-[9.5px] text-slate-300 num shrink-0">2.5×</span>
+                    <span className="text-[9.5px] text-slate-200/90 num shrink-0 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+                      2.5×
+                    </span>
                   </div>
                 )}
               </div>
