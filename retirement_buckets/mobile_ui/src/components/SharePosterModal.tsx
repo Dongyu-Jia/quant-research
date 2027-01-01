@@ -150,91 +150,82 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
       ctx.fillText(`✨ ${city.poeticLine}`, 56, 330, 788)
       ctx.shadowBlur = 0
 
-      // Compact, translucent, borderless bottom Portfolio Holdings Card (maximizes scenic artwork!)
+      // Compact 3-column, translucent, borderless bottom Portfolio Holdings Card (maximizes scenic artwork!)
       const topAssets = Object.entries(effectiveWeights)
         .filter(([, w]) => w >= 0.005)
         .sort((a, b) => b[1] - a[1])
-        .slice(0, 8)
-      const hasBdcTop = topAssets.some(([tk]) => tk === 'BDC_TOP')
-      const rowsCount = Math.ceil(topAssets.length / 2)
-      const rowStep = rowsCount <= 3 ? 56 : 50
-      const pillH = rowsCount <= 3 ? 46 : 42
+        .slice(0, 9)
+      const cols = 3
+      const rowsCount = Math.ceil(topAssets.length / cols)
+      const rowStep = 52
+      const pillH = 42
       const boxX = 68
       const boxW = 764
-      const bannerH = 96
-      const bannerY = H - 38 - bannerH
-      const cardH = 82 + rowsCount * rowStep + (hasBdcTop ? 28 : 8)
-      const cardY = bannerY - 16 - cardH
+      const bannerH = 92
+      const bannerY = H - 36 - bannerH
+      const cardH = 74 + rowsCount * rowStep + 10
+      const cardY = bannerY - 14 - cardH
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.44)'
-      roundRect(ctx, boxX, cardY, boxW, cardH, 26)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.42)'
+      roundRect(ctx, boxX, cardY, boxW, cardH, 24)
       ctx.fill()
 
       ctx.shadowColor = 'rgba(0,0,0,0.45)'
       ctx.shadowBlur = 8
       ctx.fillStyle = '#FFFFFF'
-      ctx.font = '900 26px "PingFang SC", sans-serif'
-      ctx.fillText('🧺 我的永续退休持仓配方', boxX + 28, cardY + 46)
+      ctx.font = '900 24px "PingFang SC", sans-serif'
+      ctx.fillText('🧺 我的永续退休持仓配方', boxX + 24, cardY + 42)
       ctx.shadowBlur = 0
 
-      const pillGap = 14
-      const pillW = (boxW - 56 - pillGap) / 2
+      const padX = 24
+      const pillGap = 12
+      const pillW = (boxW - padX * 2 - pillGap * (cols - 1)) / cols
       topAssets.forEach(([tk, w], idx) => {
-        const col = idx % 2
-        const row = Math.floor(idx / 2)
-        const x = boxX + 28 + col * (pillW + pillGap)
-        const y = cardY + 66 + row * rowStep
+        const col = idx % cols
+        const row = Math.floor(idx / cols)
+        const x = boxX + padX + col * (pillW + pillGap)
+        const y = cardY + 60 + row * rowStep
         const info = ASSET_FRIENDLY[tk]
         ctx.fillStyle = 'rgba(255, 255, 255, 0.11)'
-        roundRect(ctx, x, y, pillW, pillH, 14)
+        roundRect(ctx, x, y, pillW, pillH, 12)
         ctx.fill()
         ctx.fillStyle = '#FFFFFF'
-        ctx.font = 'bold 21px "PingFang SC", sans-serif'
+        ctx.font = 'bold 18px "PingFang SC", sans-serif'
         ctx.fillText(
           `${info?.emoji || '📦'} ${info?.short || tk}`,
-          x + 14,
-          y + Math.round(pillH * 0.65),
-          pillW - 86
+          x + 11,
+          y + Math.round(pillH * 0.66),
+          pillW - 66
         )
         ctx.fillStyle = info?.color || '#34D399'
-        ctx.font = '900 24px "PingFang SC", sans-serif'
+        ctx.font = '900 20px "PingFang SC", sans-serif'
         ctx.textAlign = 'right'
-        ctx.fillText(`${Math.round(w * 100)}%`, x + pillW - 14, y + Math.round(pillH * 0.66))
+        ctx.fillText(`${Math.round(w * 100)}%`, x + pillW - 11, y + Math.round(pillH * 0.67))
         ctx.textAlign = 'left'
       })
 
-      if (hasBdcTop) {
-        ctx.fillStyle = 'rgba(226, 232, 240, 0.82)'
-        ctx.font = 'bold 17px "PingFang SC", sans-serif'
-        ctx.fillText(
-          '注：5大BDC = ARCC / MAIN / OBDC / HTGC / CSWC',
-          boxX + 28,
-          cardY + cardH - 14
-        )
-      }
-
       // Compact borderless translucent backtest highlight banner
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.46)'
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.44)'
       roundRect(ctx, boxX, bannerY, boxW, bannerH, 22)
       ctx.fill()
 
       ctx.shadowColor = 'rgba(0,0,0,0.45)'
       ctx.shadowBlur = 8
       ctx.fillStyle = '#FDE047'
-      ctx.font = '900 30px "PingFang SC", sans-serif'
+      ctx.font = '900 29px "PingFang SC", sans-serif'
       ctx.fillText(
         `领完生活费后仍年化 +${(blendedCagr * 100).toFixed(1)}%`,
-        boxX + 28,
-        bannerY + 44,
-        boxW - 56
+        boxX + 24,
+        bannerY + 42,
+        boxW - 48
       )
       ctx.fillStyle = 'rgba(241, 245, 249, 0.92)'
-      ctx.font = 'bold 20px "PingFang SC", sans-serif'
+      ctx.font = 'bold 19px "PingFang SC", sans-serif'
       ctx.fillText(
         '2000–2026 历史回测：穿越三次大股灾 · 18/18 周期全扛住',
-        boxX + 28,
-        bannerY + 78,
-        boxW - 56
+        boxX + 24,
+        bannerY + 74,
+        boxW - 48
       )
       ctx.shadowBlur = 0
 
