@@ -99,11 +99,12 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
         ctx.fillRect(0, 0, W, H)
       }
 
-      // Editorial cinematic scrim over lower half & upper edge
+      // Editorial cinematic scrim over lower edge & upper edge (leave center wide open for artwork)
       const scrim = ctx.createLinearGradient(0, 0, 0, H)
-      scrim.addColorStop(0, 'rgba(9, 13, 22, 0.56)')
-      scrim.addColorStop(0.32, 'rgba(9, 13, 22, 0.16)')
-      scrim.addColorStop(0.52, 'rgba(9, 13, 22, 0.70)')
+      scrim.addColorStop(0, 'rgba(9, 13, 22, 0.54)')
+      scrim.addColorStop(0.28, 'rgba(9, 13, 22, 0.12)')
+      scrim.addColorStop(0.58, 'rgba(9, 13, 22, 0.24)')
+      scrim.addColorStop(0.74, 'rgba(9, 13, 22, 0.78)')
       scrim.addColorStop(1, 'rgba(9, 13, 22, 0.94)')
       ctx.fillStyle = scrim
       ctx.fillRect(0, 0, W, H)
@@ -152,17 +153,19 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
       ctx.fillText(`✨ ${city.poeticLine}`, 56, 344, 788)
       ctx.shadowBlur = 0
 
-      // Lower frosted glass Portfolio Holdings Card (zero personal dollar/RMB amounts)
+      // Bottom-anchored frosted glass Portfolio Holdings Card (maximizes open scenic artwork space!)
       const topAssets = Object.entries(effectiveWeights)
         .filter(([, w]) => w >= 0.005)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 8)
       const hasBdcTop = topAssets.some(([tk]) => tk === 'BDC_TOP')
       const rowsCount = Math.ceil(topAssets.length / 2)
-      const rowStep = rowsCount <= 3 ? 76 : 64
-      const pillH = rowsCount <= 3 ? 62 : 54
-      const cardY = 780
-      const cardH = 148 + rowsCount * rowStep + (hasBdcTop ? 40 : 12)
+      const rowStep = rowsCount <= 3 ? 72 : 62
+      const pillH = rowsCount <= 3 ? 60 : 52
+      const bannerH = 132
+      const bannerY = H - 48 - bannerH
+      const cardH = 136 + rowsCount * rowStep + (hasBdcTop ? 36 : 10)
+      const cardY = bannerY - 22 - cardH
 
       ctx.fillStyle = 'rgba(15, 23, 42, 0.76)'
       roundRect(ctx, 52, cardY, 796, cardH, 34)
@@ -173,17 +176,17 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
 
       ctx.fillStyle = '#FFFFFF'
       ctx.font = '900 32px "PingFang SC", sans-serif'
-      ctx.fillText('🧺 我的永续退休持仓配方', 92, cardY + 58)
+      ctx.fillText('🧺 我的永续退休持仓配方', 92, cardY + 56)
 
       ctx.fillStyle = '#CBD5E1'
       ctx.font = 'bold 23px "PingFang SC", sans-serif'
-      ctx.fillText('按比例配置，穿越牛熊持续复利生息', 92, cardY + 98, 716)
+      ctx.fillText('按比例配置，穿越牛熊持续复利生息', 92, cardY + 94, 716)
 
       topAssets.forEach(([tk, w], idx) => {
         const col = idx % 2
         const row = Math.floor(idx / 2)
         const x = 86 + col * 372
-        const y = cardY + 126 + row * rowStep
+        const y = cardY + 120 + row * rowStep
         const info = ASSET_FRIENDLY[tk]
         ctx.fillStyle = 'rgba(255,255,255,0.12)'
         roundRect(ctx, x, y, 356, pillH, 18)
@@ -209,14 +212,13 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
         ctx.fillText(
           '注：5大BDC = ARCC / MAIN / OBDC / HTGC / CSWC',
           92,
-          cardY + cardH - 22
+          cardY + cardH - 20
         )
       }
 
-      // Backtest compounding highlight banner (percentages only — zero personal amounts)
-      const bannerY = Math.max(cardY + cardH + 26, 1258)
+      // Backtest compounding highlight banner anchored cleanly near bottom edge
       ctx.fillStyle = 'rgba(99, 102, 241, 0.34)'
-      roundRect(ctx, 52, bannerY, 796, 136, 28)
+      roundRect(ctx, 52, bannerY, 796, bannerH, 28)
       ctx.fill()
       ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)'
       ctx.lineWidth = 2
@@ -227,7 +229,7 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
       ctx.fillText(
         `领完生活费后仍年化 +${(blendedCagr * 100).toFixed(1)}%`,
         88,
-        bannerY + 60,
+        bannerY + 58,
         724
       )
       ctx.fillStyle = '#E2E8F0'
@@ -235,15 +237,9 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
       ctx.fillText(
         '2000–2026 历史回测：穿越三次大股灾 · 18/18 周期全扛住',
         88,
-        bannerY + 106,
+        bannerY + 104,
         724
       )
-
-      // Footer
-      ctx.fillStyle = '#FDE68A'
-      ctx.font = '900 24px "PingFang SC", sans-serif'
-      ctx.textAlign = 'center'
-      ctx.fillText('AGI 来了，你准备好退休了吗？  ·  努力吧少年！', W / 2, 1468)
 
       setDataUrl(canvas.toDataURL('image/png'))
     }

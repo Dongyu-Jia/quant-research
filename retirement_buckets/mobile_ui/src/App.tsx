@@ -183,6 +183,7 @@ export default function App() {
   const [showBdcDetail, setShowBdcDetail] = useState<boolean>(true)
   const [showBudgetSlider, setShowBudgetSlider] = useState<boolean>(false)
   const [showTechNote, setShowTechNote] = useState<boolean>(false)
+  const [backtestMode, setBacktestMode] = useState<'nominal' | 'npv'>('nominal')
   const [shareOpen, setShareOpen] = useState<boolean>(false)
 
   const totalCityCount = useMemo(
@@ -1333,6 +1334,35 @@ export default function App() {
                     <span className="text-amber-200">（另含自住房 {formatMoney(homePriceUsd, currency)}）</span>
                   )}
                 </div>
+
+                {/* One-Tap Actual Nominal vs NPV (Inflation-Adjusted) Mode Switch */}
+                <div className="pt-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-bold text-slate-300">显示口径</span>
+                  <div className="inline-flex rounded-full bg-black/50 border border-white/18 p-0.5 text-[10.5px] font-extrabold">
+                    <button
+                      type="button"
+                      onClick={() => setBacktestMode('nominal')}
+                      className={`px-2.5 py-1 rounded-full transition-all ${
+                        backtestMode === 'nominal'
+                          ? 'bg-amber-300 text-slate-950 shadow-sm'
+                          : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      📈 实际金额
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBacktestMode('npv')}
+                      className={`px-2.5 py-1 rounded-full transition-all ${
+                        backtestMode === 'npv'
+                          ? 'bg-emerald-400 text-slate-950 shadow-sm'
+                          : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      ⚖️ 切至 NPV
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* PART 1 (FIRST!): 领钱实录 */}
@@ -1341,6 +1371,7 @@ export default function App() {
                 annualUsd={annualUsd}
                 currency={currency}
                 disaster={disaster}
+                valueMode={backtestMode}
               />
 
               {/* PART 2 (SECOND!): 不计领钱的资本升值 */}
@@ -1353,12 +1384,14 @@ export default function App() {
                   years={recScheme.spark.years}
                   baseRealMult={recScheme.spark.real_mult}
                   disaster={recScheme.spark.disaster}
+                  ledger={annualLedger}
                   minMultiple={recScheme.min_multiple}
                   annualUsd={annualUsd}
                   extraUsd={extraUsd}
                   surplusEndRatio={extraMetrics.surplusEndRatio}
                   avgBlendedCagr={extraMetrics.avgBlendedCagr}
                   currency={currency}
+                  valueMode={backtestMode}
                 />
               </div>
 
@@ -1369,6 +1402,7 @@ export default function App() {
                   annualUsd={annualUsd}
                   currency={currency}
                   disaster={disaster}
+                  valueMode={backtestMode}
                 />
               </div>
 

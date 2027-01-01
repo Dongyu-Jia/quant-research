@@ -16,6 +16,20 @@ WORLD_CONFIG_PATH = REPO_ROOT / "retirement_buckets" / "mobile_ui" / "src" / "da
 
 TIERS = ["x1", "x2", "x35", "x7"]
 
+# Priority Wave 1 requested by 总督 (exactly 36 remaining images -> fits in 1 free quota wave!)
+PRIORITY_CITIES = [
+    "nanchang",
+    "kunming",
+    "beijing",
+    "tokyo",
+    "kl",
+    "hangzhou",
+    "seattle",
+    "la",
+    "singapore",
+    "taipei",
+]
+
 # City-specific visual cues for all 40 cities across 4 distinct lifestyle tiers
 CITY_VISUALS: dict[str, dict[str, str]] = {
     "chiangmai": {"name": "Chiang Mai", "x1": "cozy wooden old-city balcony with jasmine & iced Thai tea", "x2": "sunlit Nimman garden cafe apartment terrace", "x35": "lush tropical pool villa overlooking Doi Suthep at golden hour", "x7": "grand Lanna hillside infinity-pool estate at lantern twilight"},
@@ -34,7 +48,13 @@ CITY_VISUALS: dict[str, dict[str, str]] = {
     "sanya": {"name": "Sanya", "x1": "breezy sunlit coconut-grove beach apartment balcony with tropical fruit & azure South China Sea", "x2": "modern Yalong Bay sunlit ocean-view two-bedroom balcony with hammock & turquoise bay", "x35": "private Haitang Bay beachfront infinity pool villa under glowing crimson tropical sunset", "x7": "grand headland luxury ocean estate with private marina yacht & starry tropical twilight"},
     "dali": {"name": "Dali", "x1": "cozy sunny Erhai courtyard with Cangshan snow peaks", "x2": "sunlit Bai-style white wall cafe terrace overlooking lake", "x35": "lakeside glass boutique villa terrace at golden hour", "x7": "grand private Erhai waterfront estate under starry twilight"},
     "zhengzhou": {"name": "Zhengzhou", "x1": "cozy sunny riverside neighborhood balcony with warm breakfast, green trees & clear morning sky", "x2": "bright Zhengdong New District sunlit park-view modern apartment overlooking Ruyi Lake", "x35": "panoramic waterfront residence terrace facing golden sunset reflections over Ruyi Lake & skyline", "x7": "cloud-high luxury penthouse terrace above glittering Ruyi Lake & Central Plains dusk lights"},
-    "nanchang": {"name": "Nanchang", "x1": "cozy sunny Ganjiang riverbank morning balcony with hot tea & willow-lined promenade", "x2": "bright Honggutan sunlit river-view terrace overlooking blue Ganjiang River & distant bridge", "x35": "scenic riverfront luxury flat looking across glowing golden sunset over Tengwang Pavilion", "x7": "panoramic skyline penthouse overlooking illuminated Tengwang Pavilion & shimmering Ganjiang twilight"},
+    "nanchang": {
+        "name": "Nanchang",
+        "x1": "cozy sunlit Ganjiang riverbank morning balcony with steaming clay-pot soup & hot tea overlooking willow-lined promenade and blue sky",
+        "x2": "bright Honggutan sunlit riverfront modern apartment terrace overlooking wide sparkling Ganjiang River, Qiushui Square fountains & clear afternoon clouds",
+        "x35": "scenic riverfront luxury flat terrace looking directly across glowing amber-crimson sunset over iconic Tengwang Pavilion and shimmering Ganjiang water",
+        "x7": "cloud-high panoramic glass penthouse terrace above illuminated golden Tengwang Pavilion, dazzling Honggutan skyline & starry Ganjiang twilight",
+    },
     "kl": {"name": "Kuala Lumpur", "x1": "sunny tropical condo balcony with lush rain trees, kaya toast & iced kopi in morning light", "x2": "modern Bangsar / Mont Kiara sunlit sky-pool residence overlooking emerald hills & city skyline", "x35": "luxury KLCC park-view infinity pool terrace with Petronas Twin Towers glowing in golden sunset", "x7": "sky-high glass penthouse overlooking dazzling twin towers & Kuala Lumpur emerald twilight skyline"},
     "penang": {"name": "Penang", "x1": "charming sunlit George Town heritage shophouse balcony with pastel shutters & iced teh tarik", "x2": "breezy Tanjung Bungah sunlit seafront apartment terrace overlooking calm emerald Malacca Strait", "x35": "colonial-tropical seafront garden villa terrace with infinity pool at glowing orange sea sunset", "x7": "grand Batu Ferringhi headland mansion with private beach cove & lantern-lit ocean twilight"},
     "tokyo": {"name": "Tokyo", "x1": "cozy sunlit Shimokitazawa / Setagaya wooden balcony with pour-over coffee, cherry blossoms & quiet roofs", "x2": "bright Meguro River sunlit modern apartment terrace lined with soft pink sakura trees in daylight", "x35": "panoramic Roppongi / Minato high-rise terrace overlooking Tokyo Tower & glowing Mount Fuji sunset", "x7": "ultra-luxury Azabu glass penthouse deck above Tokyo sparkling twilight metropolis & Tokyo Tower"},
@@ -72,11 +92,18 @@ def md5_file(p: Path) -> str:
     return hashlib.md5(p.read_bytes()).hexdigest()
 
 
+def _ordered_city_ids() -> list[str]:
+    ordered = [c for c in PRIORITY_CITIES if c in CITY_VISUALS]
+    ordered += [c for c in CITY_VISUALS if c not in ordered]
+    return ordered
+
+
 def cmd_status() -> None:
     done = []
     missing = []
+    priority_missing = []
     hashes: dict[str, list[str]] = {}
-    for cid in CITY_VISUALS:
+    for cid in _ordered_city_ids():
         for tid in TIERS:
             f = SCENES_DIR / f"ct_{cid}_{tid}.webp"
             if f.exists() and f.stat().st_size > 10_000:
@@ -85,10 +112,13 @@ def cmd_status() -> None:
                 done.append((cid, tid))
             else:
                 missing.append((cid, tid))
+                if cid in PRIORITY_CITIES:
+                    priority_missing.append((cid, tid))
 
     dupes = {h: files for h, files in hashes.items() if len(files) > 1}
     print(f"PROGRESS: {len(done)}/{len(CITY_VISUALS) * len(TIERS)} bespoke city×tier WebPs on disk")
-    print(f"MISSING: {len(missing)}")
+    print(f"PRIORITY_10_MISSING: {len(priority_missing)}/36 ({', '.join(f'{c}:{t}' for c, t in priority_missing[:10])}...)")
+    print(f"TOTAL_MISSING: {len(missing)}")
     if dupes:
         print(f"DUPLICATE_HASHES: {dupes}")
     else:
@@ -96,20 +126,21 @@ def cmd_status() -> None:
 
     # Cities ready to wire (all 4 ct_{cid}_{tid}.webp present)
     fully_ready = [
-        cid for cid in CITY_VISUALS
+        cid for cid in _ordered_city_ids()
         if all((SCENES_DIR / f"ct_{cid}_{tid}.webp").exists() for tid in TIERS)
     ]
     print(f"FULLY_READY_CITIES ({len(fully_ready)}/40): {', '.join(fully_ready)}")
     if missing:
-        print("NEXT_12_MISSING:")
+        print("NEXT_12_MISSING (PRIORITY FIRST):")
         for cid, tid in missing[:12]:
             spec = CITY_VISUALS[cid]
             print(f"  - {cid} {tid} ({spec['name']}): {spec[tid]} | {TIER_MOOD[tid]}")
 
 
-def cmd_next_batch(n: int = 6) -> None:
+def cmd_next_batch(n: int = 4) -> None:
     missing = []
-    for cid, spec in CITY_VISUALS.items():
+    for cid in _ordered_city_ids():
+        spec = CITY_VISUALS[cid]
         for tid in TIERS:
             f = SCENES_DIR / f"ct_{cid}_{tid}.webp"
             if not (f.exists() and f.stat().st_size > 10_000):

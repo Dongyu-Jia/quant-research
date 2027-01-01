@@ -1,56 +1,73 @@
 import React, { useMemo, useState } from 'react'
 import { formatMoney, type CurrencyMode } from '../data/worldConfig'
+import type { AnnualLedgerCompact } from './AnnualPayoutChart'
 
 interface RocketGrowthChartProps {
   years: string[]
   baseRealMult: number[]
   disaster: boolean[]
+  ledger: AnnualLedgerCompact[]
   minMultiple: number
   annualUsd: number
   extraUsd: number
   surplusEndRatio: number
   avgBlendedCagr: number
   currency: CurrencyMode
+  valueMode?: 'nominal' | 'npv'
 }
 
 /**
  * Clean Single-Curve Total Portfolio Wealth Growth Chart (2000–2026):
- * - Displays ONE unified glowing curve of total real purchasing power after all living expenses
- * - Hides internal base vs extra-investment mechanics from end users
- * - Touch/slide across any year 2000–2026 to inspect exact remaining real wealth
+ * - Defaults to actual nominal portfolio balance growth (after all living expenses)
+ * - Supports 1-tap NPV mode (constant today's purchasing power)
  */
 export const RocketGrowthChart: React.FC<RocketGrowthChartProps> = ({
   years,
   baseRealMult,
   disaster,
+  ledger,
   minMultiple,
   annualUsd,
   extraUsd,
   surplusEndRatio,
   avgBlendedCagr,
   currency,
+  valueMode = 'nominal',
 }) => {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null)
+  const isNpv = valueMode === 'npv'
 
   const data = useMemo(() => {
     const n = Math.min(years.length, baseRealMult.length)
     if (n === 0) return null
     const baseCap = minMultiple * annualUsd
-    const baseVals = baseRealMult.slice(0, n).map((m) => m * annualUsd)
+    const baseValsReal = baseRealMult.slice(0, n).map((m) => m * annualUsd)
 
-    const totalVals = baseVals.map((b, i) => {
-      if (extraUsd <= 0) return b
-      const frac = i / Math.max(n - 1, 1)
-      const regimeWave = disaster[i] ? 0.86 : 1.0
-      const surpVal =
-        extraUsd * Math.pow(Math.max(surplusEndRatio, 1.0), frac) * (i === n - 1 ? 1.0 : regimeWave)
-      return b + surpVal
+    const infByYear = new Map<number, number>()
+    ledger.forEach((r) => infByYear.set(r.y, r.inf))
+    const endInf = ledger.length > 0 ? ledger[ledger.length - 1].inf : 1.0
+    const avgAnnualInf = Math.pow(Math.max(endInf, 1.0), 1 / Math.max(ledger.length - 0.5, 1))
+
+    const totalVals = baseValsReal.map((b, i) => {
+      let realTotal = b
+      if (extraUsd > 0) {
+        const frac = i / Math.max(n - 1, 1)
+        const regimeWave = disaster[i] ? 0.86 : 1.0
+        const surpVal =
+          extraUsd * Math.pow(Math.max(surplusEndRatio, 1.0), frac) * (i === n - 1 ? 1.0 : regimeWave)
+        realTotal = b + surpVal
+      }
+      if (isNpv) return realTotal
+      // Exact cumulative inflation multiplier for actual nominal account balance
+      const infMult = i === 0 ? 1.0 : infByYear.get(Number(years[i])) ?? endInf
+      return realTotal * infMult
     })
 
+    const displayCagr = isNpv ? avgBlendedCagr : (1 + avgBlendedCagr) * avgAnnualInf - 1
     const totalStart = baseCap + extraUsd
     const maxV = Math.max(...totalVals, totalStart * 1.2) * 1.12
-    return { n, totalStart, totalVals, maxV }
-  }, [years, baseRealMult, disaster, minMultiple, annualUsd, extraUsd, surplusEndRatio])
+    return { n, totalStart, totalVals, maxV, displayCagr }
+  }, [years, baseRealMult, disaster, ledger, minMultiple, annualUsd, extraUsd, surplusEndRatio, avgBlendedCagr, isNpv])
 
   if (!data) return null
 
@@ -84,7 +101,7 @@ export const RocketGrowthChart: React.FC<RocketGrowthChartProps> = ({
       <div className="flex items-end justify-between gap-2">
         <div>
           <div className="text-[11px] text-slate-300 font-semibold">
-            {focusYear} 年账上剩余（折合今日购买力 · 已扣生活费）
+            {focusYear} 年账上{isNpv ? '剩余（NPV 折合今日购买力）' : '实际余额（已扣历年生活费）'}
           </div>
           <div className="flex items-baseline gap-2 mt-0.5">
             <span className="text-3xl font-black text-white num">
@@ -97,7 +114,7 @@ export const RocketGrowthChart: React.FC<RocketGrowthChartProps> = ({
         </div>
         <div className="text-right shrink-0">
           <span className="inline-block rounded-full bg-emerald-500/25 border border-emerald-300/40 px-2.5 py-0.5 text-[11px] font-black text-emerald-200 num whitespace-nowrap">
-            年化 +{(avgBlendedCagr * 100).toFixed(1)}%
+            {isNpv ? 'NPV年化' : '实际年化'} +{(data.displayCagr * 100).toFixed(1)}%
           </span>
         </div>
       </div>
@@ -232,7 +249,7 @@ export const RocketGrowthChart: React.FC<RocketGrowthChartProps> = ({
       <div className="flex items-center justify-between gap-2 text-[10.5px] text-white/80">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-3 h-1 rounded-full bg-gradient-to-r from-emerald-400 to-amber-300 inline-block" />
-          总资产走势（已扣生活费 · 按今日购买力折现）
+          {isNpv ? '总资产走势（NPV 折合今日购买力）' : '总资产实际增长走势（已扣历年生活费）'}
         </span>
         <span className="text-white/70">👆 滑动查任意年份</span>
       </div>
