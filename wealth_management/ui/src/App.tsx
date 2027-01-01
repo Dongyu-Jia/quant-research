@@ -111,8 +111,9 @@ export default function App() {
     }
     return false
   })
+  const [incomingTaxSync, setIncomingTaxSync] = useState<{ payload: any; nonce: number } | null>(null)
 
-  const switchSuite = (next: SuiteId, nextRetView?: RetirementSubView) => {
+  const switchSuite = useCallback((next: SuiteId, nextRetView?: RetirementSubView) => {
     setSuite(next)
     const effectiveView = nextRetView ?? retirementSubView
     if (next === 'retirement') {
@@ -136,7 +137,29 @@ export default function App() {
       }
       window.history.replaceState({}, '', url.toString())
     }
-  }
+  }, [retirementSubView])
+
+  // One-click handoff from embedded 「退休永续」 directly into 「税收规划」
+  useEffect(() => {
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.data?.type === 'ARK_GOTO_TAX_WITH_PORTFOLIO' && ev.data?.payload) {
+        try {
+          window.localStorage.setItem('ark_retirement_portfolio_v1', JSON.stringify(ev.data.payload))
+        } catch {}
+        setIncomingTaxSync({ payload: ev.data.payload, nonce: Date.now() })
+        setTaxMounted(true)
+        setSuite('tax')
+        if (typeof window !== 'undefined') {
+          const url = new URL(window.location.href)
+          url.searchParams.set('suite', 'tax')
+          url.searchParams.delete('view')
+          window.history.replaceState({}, '', url.toString())
+        }
+      }
+    }
+    window.addEventListener('message', onMsg)
+    return () => window.removeEventListener('message', onMsg)
+  }, [])
 
   const [activeTab, setActiveTab] = useState<TabId>('universe')
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -1086,6 +1109,7 @@ export default function App() {
           <TaxPlanningView
             wealthSolverWeights={wealthSolverWeights}
             wealthStrategyName={activeStrategy?.name}
+            incomingRetirementSync={incomingTaxSync}
           />
         </div>
       )}

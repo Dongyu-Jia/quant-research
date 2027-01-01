@@ -614,6 +614,9 @@ export interface UsStateProfile {
   kidsLowCostFplPct: number
   kidsLowCostMonthlyPerChild: number
   kidsProgramName: string
+  /** BEA Regional Price Parity / Metro Cost-of-Living Index (US National Average = 1.00) */
+  colIndex: number
+  colNote: string
   isHighFplState?: boolean // HI has ~1.15x higher federal poverty line
 }
 
@@ -630,6 +633,8 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsLowCostFplPct: 317,
     kidsLowCostMonthlyPerChild: 25,
     kidsProgramName: 'WA Apple Health for Kids',
+    colIndex: 1.18,
+    colNote: '物价较全美均价 +18%（科技城房租餐饮偏高）',
   },
   TX: {
     id: 'TX',
@@ -643,6 +648,8 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsLowCostFplPct: 206,
     kidsLowCostMonthlyPerChild: 15,
     kidsProgramName: 'TX CHIP',
+    colIndex: 0.96,
+    colNote: '物价低于全美均价 4%（0州税 + 低生活成本）',
   },
   NV: {
     id: 'NV',
@@ -656,6 +663,8 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsLowCostFplPct: 205,
     kidsLowCostMonthlyPerChild: 20,
     kidsProgramName: 'NV Check Up',
+    colIndex: 0.98,
+    colNote: '物价略低于全美均价 2%（0州税 + 低房产税）',
   },
   FL: {
     id: 'FL',
@@ -669,6 +678,8 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsLowCostFplPct: 215,
     kidsLowCostMonthlyPerChild: 20,
     kidsProgramName: 'Florida KidCare',
+    colIndex: 1.06,
+    colNote: '物价较全美均价 +6%（0州税，房屋保险略贵）',
   },
   AZ: {
     id: 'AZ',
@@ -682,6 +693,8 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsLowCostFplPct: 225,
     kidsLowCostMonthlyPerChild: 25,
     kidsProgramName: 'AZ KidsCare',
+    colIndex: 0.99,
+    colNote: '接近全美均价（2.5% 低平税 + 低房产税）',
   },
   IL: {
     id: 'IL',
@@ -695,6 +708,8 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsLowCostFplPct: 318,
     kidsLowCostMonthlyPerChild: 30,
     kidsProgramName: 'IL All Kids',
+    colIndex: 1.03,
+    colNote: '物价较全美均价 +3%（一线都会高性价比）',
   },
   GA: {
     id: 'GA',
@@ -708,6 +723,8 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsLowCostFplPct: 252,
     kidsLowCostMonthlyPerChild: 20,
     kidsProgramName: 'GA PeachCare',
+    colIndex: 0.95,
+    colNote: '物价低于全美均价 5%（全美大都市极低生活成本）',
   },
   HI: {
     id: 'HI',
@@ -721,6 +738,8 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsLowCostFplPct: 313,
     kidsLowCostMonthlyPerChild: 0,
     kidsProgramName: 'HI Med-QUEST Kids',
+    colIndex: 1.32,
+    colNote: '物价较全美均价 +32%（海岛高房价与进口生活费）',
     isHighFplState: true,
   },
   CA: {
@@ -735,6 +754,8 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsLowCostFplPct: 266,
     kidsLowCostMonthlyPerChild: 0,
     kidsProgramName: 'CA Medi-Cal for Kids',
+    colIndex: 1.38,
+    colNote: '物价较全美均价 +38%（湾区/南加高房价与高州税）',
   },
   NY_NYC: {
     id: 'NY_NYC',
@@ -748,6 +769,8 @@ export const US_STATE_PROFILES: Record<UsStateId, UsStateProfile> = {
     kidsLowCostFplPct: 405,
     kidsLowCostMonthlyPerChild: 30,
     kidsProgramName: 'NY Child Health Plus',
+    colIndex: 1.55,
+    colNote: '物价较全美均价 +55%（全美最重州+市税与生活成本）',
   },
 }
 

@@ -98,10 +98,10 @@ export default function App() {
     []
   )
 
-  // Core retirement target parameters (defaults: 2.0x income, >=60% path floor, >=50% dividend coverage, <=25% single asset)
-  const [incomeBasis, setIncomeBasis] = useState<'household' | 'personal' | 'custom'>('household')
+  // Core retirement target parameters (default aligned with 「退休护照 · 西雅图小康」: $149,436/yr = $12,453/mo, 6折熊市, >=50%分红, >=60%盘中底线, <=25%单只)
+  const [incomeBasis, setIncomeBasis] = useState<'household' | 'personal' | 'custom'>('custom')
   const [incomeMult, setIncomeMult] = useState<number>(2.0)
-  const [customAnnual, setCustomAnnual] = useState<number>(175000)
+  const [customAnnual, setCustomAnnual] = useState<number>(149436)
   const [inflationMode, setInflationMode] = useState<'max_rent_pce' | 'rent_only' | 'pce_only' | 'cpi_u'>('max_rent_pce')
   const [disasterCut, setDisasterCut] = useState<number>(0.6)
   const [minRealPrincipal, setMinRealPrincipal] = useState<number>(1.0)
@@ -377,9 +377,9 @@ export default function App() {
     }
   }, [activeScheme, baseData, basePayload, actualCapitalUsd, selectedTickers, optMaxSingle, surplusUncapped])
 
-  // Broadcast live active retirement portfolio to parent suite (税收规划 1-click import)
-  useEffect(() => {
-    if (!activeScheme || !baseData || !activeScheme.min_capital_usd) return
+  // Build canonical portfolio sync payload for 「税收规划」
+  const buildRetirementSyncPayload = useCallback(() => {
+    if (!activeScheme || !baseData || !activeScheme.min_capital_usd) return null
     const baseCap = activeScheme.min_capital_usd
     const b1Share = activeScheme.b1_init_share
     const b2Share = Math.max(0, 1 - b1Share)
@@ -401,7 +401,7 @@ export default function App() {
     for (const [tk, u] of Object.entries(usdByTicker)) {
       if (u > 100 && totalCap > 0) weights[tk] = u / totalCap
     }
-    const payload = {
+    return {
       source: '退休永续 · 实时方案',
       schemeName: activeScheme.short_name || activeScheme.name,
       totalCapitalUsd: Math.round(totalCap),
@@ -409,6 +409,12 @@ export default function App() {
       weights,
       updatedAt: Date.now(),
     }
+  }, [activeScheme, baseData, surplusData])
+
+  // Broadcast live active retirement portfolio to parent suite (税收规划 1-click import)
+  useEffect(() => {
+    const payload = buildRetirementSyncPayload()
+    if (!payload) return
     try {
       window.localStorage.setItem('ark_retirement_portfolio_v1', JSON.stringify(payload))
       if (window.parent && window.parent !== window) {
@@ -417,7 +423,20 @@ export default function App() {
     } catch {
       // ignore storage restrictions
     }
-  }, [activeScheme, baseData, surplusData])
+  }, [buildRetirementSyncPayload])
+
+  const handleSendToTaxPlanner = () => {
+    const payload = buildRetirementSyncPayload()
+    if (!payload) return
+    try {
+      window.localStorage.setItem('ark_retirement_portfolio_v1', JSON.stringify(payload))
+    } catch {}
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'ARK_GOTO_TAX_WITH_PORTFOLIO', payload }, '*')
+    } else {
+      window.open('/?suite=tax', '_blank', 'noopener,noreferrer')
+    }
+  }
 
   const base6040 = useMemo(() => baseData?.schemes.find((s) => s.id === 'baseline_6040') || null, [baseData])
   const baseSpy = useMemo(() => baseData?.schemes.find((s) => s.id === 'baseline_spy') || null, [baseData])
@@ -591,10 +610,76 @@ export default function App() {
         },
         text: cs.map((c) => (c.survived ? `${c.final_real_ratio.toFixed(1)}x` : '破产')),
         textposition: 'outside',
-        hovertemplate: '<b>%{x} 年退休</b><br>期末剩初始本金的 <b>%{y:.2f} 倍</b><extra></extra>',
+        hovertemplate: '<b>%{x} 年退休</b><br>截至2026剩初始本金的 <b>%{y:.2f} 倍</b><extra></extra>',
       },
     ]
   }, [activeScheme, minRealPrincipal, surplusData])
+
+  // Chart 2B: Anti-Endpoint-Bias Test — Ending in Different Years (from 15 years ago: 2011..2026)
+  // Eliminates 2026 bull-market peak overfit by checking year-end real remaining capital in 2011, 2015, 2018, 2022, etc.
+  const endYearChart = useMemo(() => {
+    if (!activeScheme?.cohort_2000?.series || !baseData || !activeScheme.min_multiple) return null
+    const useSurp = Boolean(surplusData && surplusData.surplus_usd > 500 && surplusData.series?.dates?.length)
+    const s = useSurp ? surplusData!.series : activeScheme.cohort_2000.series
+    const e0 = baseData.expense.annual_expense_usd
+    const initMult = useSurp
+      ? surplusData!.total_capital_usd / Math.max(e0, 1)
+      : activeScheme.min_multiple
+    if (!initMult || initMult <= 0) return null
+
+    // Extract last available month (Dec) of every calendar year
+    const byYear: Record<number, { realMult: number; date: string }> = {}
+    for (let i = 0; i < s.dates.length; i++) {
+      const yr = Number(s.dates[i].slice(0, 4))
+      if (!Number.isNaN(yr)) {
+        byYear[yr] = { realMult: s.total_real_mult[i], date: s.dates[i] }
+      }
+    }
+    const allYears = Object.keys(byYear)
+      .map(Number)
+      .sort((a, b) => a - b)
+    if (!allYears.length) return null
+    const lastYear = allYears[allYears.length - 1]
+    const startEndYear = Math.max(allYears[0] + 5, lastYear - 15) // 15 years ago (2011) -> 2026
+    const rows = allYears
+      .filter((yr) => yr >= startEndYear)
+      .map((yr) => {
+        const ratio = byYear[yr].realMult / initMult
+        const usdM = (byYear[yr].realMult * e0) / 1e6
+        return { year: yr, ratio, usdM, yearsElapsed: yr - 2000 + 1 }
+      })
+    if (!rows.length) return null
+
+    const worstRow = rows.reduce((a, b) => (b.ratio < a.ratio ? b : a), rows[0])
+    const bear2022 = rows.find((r) => r.year === 2022) || null
+    const maxY = Math.max(minRealPrincipal * 1.3, ...rows.map((r) => r.ratio)) * 1.2
+
+    const traces: any[] = [
+      {
+        type: 'bar',
+        name: '该年底真实本金倍数',
+        x: rows.map((r) => `${r.year}`),
+        y: rows.map((r) => Number(r.ratio.toFixed(2))),
+        marker: {
+          color: rows.map((r) =>
+            r.ratio >= minRealPrincipal
+              ? useSurp
+                ? '#4F46E5'
+                : '#0F766E'
+              : r.ratio >= 0.85
+              ? '#D97706'
+              : '#BE123C'
+          ),
+        },
+        text: rows.map((r) => `${r.ratio.toFixed(2)}x`),
+        textposition: 'outside',
+        customdata: rows.map((r) => [Number(r.usdM.toFixed(2)), r.yearsElapsed]),
+        hovertemplate:
+          '<b>若在 %{x} 年底结束（已退休 %{customdata[1]} 年）</b><br>当时剩余初始本金的 <b>%{y:.2f} 倍</b><br>折合今日美元: <b>$%{customdata[0]:.2f}M</b><extra></extra>',
+      },
+    ]
+    return { traces, rows, worstRow, bear2022, maxY, startEndYear, lastYear }
+  }, [activeScheme, baseData, surplusData, minRealPrincipal])
 
   // Chart 3: Annual Real Living Expense & Disaster Years
   const annualExpenseChart = useMemo(() => {
@@ -773,22 +858,33 @@ export default function App() {
                   onChange={(e) => setIncomeBasis(e.target.value as any)}
                   className="w-full sm:w-auto rounded-lg border border-stone-300 bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink"
                 >
-                  <option value="household">美国家庭中位收入</option>
-                  <option value="personal">美国个人中位收入</option>
-                  <option value="custom">自定义年度花销</option>
+                  <option value="custom">西雅图小康 / 自定义年花销</option>
+                  <option value="household">美国家庭中位收入倍数</option>
+                  <option value="personal">美国个人中位收入倍数</option>
                 </select>
                 {incomeBasis === 'custom' ? (
-                  <div className="relative">
-                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted text-xs">$</span>
+                  <div className="flex items-center gap-2 flex-1 min-w-[160px]">
                     <input
-                      type="number"
-                      min={20000}
-                      max={2000000}
-                      step={10000}
-                      value={customAnnual}
+                      type="range"
+                      min={40000}
+                      max={400000}
+                      step={2000}
+                      value={Math.min(400000, Math.max(40000, customAnnual))}
                       onChange={(e) => setCustomAnnual(Number(e.target.value))}
-                      className="w-32 rounded-lg border border-stone-300 bg-canvas pl-6 pr-2 py-1.5 text-xs num font-semibold"
+                      className="flex-1 accent-teal-700"
                     />
+                    <div className="relative shrink-0">
+                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted text-xs">$</span>
+                      <input
+                        type="number"
+                        min={20000}
+                        max={2000000}
+                        step={2000}
+                        value={customAnnual}
+                        onChange={(e) => setCustomAnnual(Number(e.target.value) || 0)}
+                        className="w-24 rounded-lg border border-stone-300 bg-canvas pl-5 pr-1.5 py-1 text-xs num font-semibold"
+                      />
+                    </div>
                   </div>
                 ) : (
                   <div className="flex items-center gap-2 flex-1 min-w-[140px]">
@@ -1340,40 +1436,52 @@ export default function App() {
                 </span>
               </div>
 
-              {/* Compact Mode Comparison Switcher (only when viewing Historical track with both modes) */}
-              {optComparison && activeTrack === 'historical' && (
-                <div className="flex items-center gap-1.5 text-[11px] num">
-                  <span className="text-muted">提款方式对比：</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveScheme(optComparison.two_bucket)
-                      syncSchemeToCustom(optComparison.two_bucket)
-                    }}
-                    className={`px-2 py-0.5 rounded border font-medium ${
-                      activeScheme.mode === 'two_bucket'
-                        ? 'bg-pine text-white border-pine'
-                        : 'bg-canvas text-ink border-stone-300'
-                    }`}
-                  >
-                    双桶 {fmtUsdM(optComparison.two_bucket.min_capital_usd)}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveScheme(optComparison.annual_rebal)
-                      syncSchemeToCustom(optComparison.annual_rebal)
-                    }}
-                    className={`px-2 py-0.5 rounded border font-medium ${
-                      activeScheme.mode === 'annual_rebal'
-                        ? 'bg-pine text-white border-pine'
-                        : 'bg-canvas text-ink border-stone-300'
-                    }`}
-                  >
-                    年再平衡 {fmtUsdM(optComparison.annual_rebal.min_capital_usd)}
-                  </button>
-                </div>
-              )}
+              {/* Right side: Mode switcher (if historical) + 1-click Copy to Tax Planner CTA */}
+              <div className="flex flex-wrap items-center gap-2">
+                {optComparison && activeTrack === 'historical' && (
+                  <div className="flex items-center gap-1.5 text-[11px] num">
+                    <span className="text-muted">提款方式：</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveScheme(optComparison.two_bucket)
+                        syncSchemeToCustom(optComparison.two_bucket)
+                      }}
+                      className={`px-2 py-0.5 rounded border font-medium ${
+                        activeScheme.mode === 'two_bucket'
+                          ? 'bg-pine text-white border-pine'
+                          : 'bg-canvas text-ink border-stone-300'
+                      }`}
+                    >
+                      双桶 {fmtUsdM(optComparison.two_bucket.min_capital_usd)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveScheme(optComparison.annual_rebal)
+                        syncSchemeToCustom(optComparison.annual_rebal)
+                      }}
+                      className={`px-2 py-0.5 rounded border font-medium ${
+                        activeScheme.mode === 'annual_rebal'
+                          ? 'bg-pine text-white border-pine'
+                          : 'bg-canvas text-ink border-stone-300'
+                      }`}
+                    >
+                      年再平衡 {fmtUsdM(optComparison.annual_rebal.min_capital_usd)}
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleSendToTaxPlanner}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap"
+                  title="把当前测算出的总本金、年生活费与各标的仓位一键拷贝进「税收规划」，自动算美国联邦税、州税、401k/Roth 摆放与奥巴马医保补贴"
+                >
+                  <span>🏛️</span>
+                  <span>一键拷贝到税收规划 →</span>
+                </button>
+              </div>
             </div>
 
             {/* Bucket Cards (2 Buckets by default; expands to 3 Buckets when user adds extra capital!) */}
@@ -1684,8 +1792,8 @@ export default function App() {
               </div>
             )}
 
-            {/* STEP 5: Visual History Verification (3 Clean Charts + Collapsible 27-Row Table) */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+            {/* STEP 5: Visual History Verification (Trajectory + Dual Anti-Overfit Charts: Start-Year & End-Year + Annual Spend) */}
+            <div className="space-y-4 pt-1">
               <div className="min-w-0 border border-stone-200/80 rounded-lg p-2.5 sm:p-3 bg-canvas/35">
                 <div className="text-xs font-semibold text-ink mb-1 px-1">
                   2000 年最差顶点退休，27 年真实资产变化
@@ -1697,7 +1805,7 @@ export default function App() {
                 {trajectoryChart ? (
                   <PlotlyChart
                     data={trajectoryChart.traces}
-                    height={295}
+                    height={285}
                     layout={{
                       hovermode: 'x unified',
                       shapes: trajectoryChart.shapes,
@@ -1714,59 +1822,121 @@ export default function App() {
                     }}
                   />
                 ) : (
-                  <div className="h-[295px] flex items-center justify-center text-xs text-muted">暂无数据</div>
+                  <div className="h-[285px] flex items-center justify-center text-xs text-muted">暂无数据</div>
                 )}
               </div>
 
-              <div className="min-w-0 border border-stone-200/80 rounded-lg p-2.5 sm:p-3 bg-canvas/35">
-                <div className="text-xs font-semibold text-ink mb-1 px-1">
-                  2000–2022 任意一年退休，期末还剩几倍本金
-                  <HelpTip
-                    align="right"
-                    text={`测试过去 23 个不同年份退休的结果。所有柱子都在红线（${minRealPrincipal.toFixed(
-                      1
-                    )}倍）之上，说明无论撞上哪次股灾，跑赢通胀后本金依然完整保值甚至增长。`}
-                  />
-                </div>
-                {cohortChartTraces.length > 0 ? (
-                  <PlotlyChart
-                    data={cohortChartTraces}
-                    height={295}
-                    layout={{
-                      shapes: [
-                        {
-                          type: 'line',
-                          xref: 'paper',
-                          x0: 0,
-                          x1: 1,
-                          y0: minRealPrincipal,
-                          y1: minRealPrincipal,
-                          line: { color: '#BE123C', width: 1.4, dash: 'dash' },
-                        },
-                      ],
-                      yaxis: {
-                        title: '期末本金 / 初始本金',
-                        ticksuffix: 'x',
-                        range: [
-                          0,
-                          Math.max(
-                            minRealPrincipal * 1.3,
-                            ...(hasSurplus && surplusData
-                              ? surplusData.cohorts.map((c) => c.blended_final_real_ratio)
-                              : (activeScheme.cohorts || []).map((c) => c.final_real_ratio))
-                          ) * 1.18,
+              {/* Dual Bar Charts: ① Different Start Years (Sequence Risk) vs ② Different End Years from 15Y ago (Anti-2026-Peak Overfit) */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="min-w-0 border border-stone-200/80 rounded-lg p-2.5 sm:p-3 bg-canvas/35">
+                  <div className="text-xs font-semibold text-ink mb-1 px-1">
+                    ① 任意一年开始退休（2000–2022 → 2026），现在还剩几倍本金
+                    <HelpTip
+                      align="left"
+                      text={`考验「起跑时机风险」：在过去 23 个不同年份退休并坚持到 2026 年底，是否都在红线（${minRealPrincipal.toFixed(
+                        1
+                      )}倍）之上。`}
+                    />
+                  </div>
+                  {cohortChartTraces.length > 0 ? (
+                    <PlotlyChart
+                      data={cohortChartTraces}
+                      height={275}
+                      layout={{
+                        shapes: [
+                          {
+                            type: 'line',
+                            xref: 'paper',
+                            x0: 0,
+                            x1: 1,
+                            y0: minRealPrincipal,
+                            y1: minRealPrincipal,
+                            line: { color: '#BE123C', width: 1.4, dash: 'dash' },
+                          },
                         ],
-                        gridcolor: '#E7E5E4',
-                        automargin: true,
-                      },
-                      xaxis: { title: '退休年份', tickangle: -45, gridcolor: '#E7E5E4', automargin: true },
-                      showlegend: false,
-                      margin: { t: 22, r: 14, b: 48, l: 50 },
-                    }}
-                  />
-                ) : (
-                  <div className="h-[295px] flex items-center justify-center text-xs text-muted">暂无数据</div>
-                )}
+                        yaxis: {
+                          title: '当前本金 / 初始本金',
+                          ticksuffix: 'x',
+                          range: [
+                            0,
+                            Math.max(
+                              minRealPrincipal * 1.3,
+                              ...(hasSurplus && surplusData
+                                ? surplusData.cohorts.map((c) => c.blended_final_real_ratio)
+                                : (activeScheme.cohorts || []).map((c) => c.final_real_ratio))
+                            ) * 1.2,
+                          ],
+                          gridcolor: '#E7E5E4',
+                          automargin: true,
+                        },
+                        xaxis: { title: '开始退休年份', tickangle: -45, gridcolor: '#E7E5E4', automargin: true },
+                        showlegend: false,
+                        margin: { t: 22, r: 14, b: 48, l: 50 },
+                      }}
+                    />
+                  ) : (
+                    <div className="h-[275px] flex items-center justify-center text-xs text-muted">暂无数据</div>
+                  )}
+                </div>
+
+                <div className="min-w-0 border border-stone-200/80 rounded-lg p-2.5 sm:p-3 bg-canvas/35">
+                  <div className="flex flex-wrap items-center justify-between gap-1 mb-1 px-1">
+                    <div className="text-xs font-semibold text-ink">
+                      ② 从不同年份结束（2000起跑 → {endYearChart?.startEndYear ?? 2011}–{endYearChart?.lastYear ?? 2026}），当时还剩几倍
+                      <HelpTip
+                        align="right"
+                        text="反高点过拟合检验！2026 年处于股市高位，只看 2026 期末容易偏乐观；本图检查 2000 顶点退休后，如果在过去 15 年里任意一年底（含 2011 欧债、2015 震荡、2018 回调、2022 股债双杀大熊市）结束，真实购买力还剩初始本金的几倍。"
+                      />
+                    </div>
+                    {endYearChart && (
+                      <span className="text-[10.5px] num text-muted">
+                        最差 {endYearChart.worstRow.year}年{' '}
+                        <strong className={endYearChart.worstRow.ratio >= 1 ? 'text-pine' : 'text-amber'}>
+                          {endYearChart.worstRow.ratio.toFixed(2)}x
+                        </strong>
+                        {endYearChart.bear2022 && (
+                          <>
+                            {' · '}2022熊市{' '}
+                            <strong className={endYearChart.bear2022.ratio >= 1 ? 'text-pine' : 'text-amber'}>
+                              {endYearChart.bear2022.ratio.toFixed(2)}x
+                            </strong>
+                          </>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  {endYearChart ? (
+                    <PlotlyChart
+                      data={endYearChart.traces}
+                      height={275}
+                      layout={{
+                        shapes: [
+                          {
+                            type: 'line',
+                            xref: 'paper',
+                            x0: 0,
+                            x1: 1,
+                            y0: minRealPrincipal,
+                            y1: minRealPrincipal,
+                            line: { color: '#BE123C', width: 1.4, dash: 'dash' },
+                          },
+                        ],
+                        yaxis: {
+                          title: '该年底本金 / 初始本金',
+                          ticksuffix: 'x',
+                          range: [0, endYearChart.maxY],
+                          gridcolor: '#E7E5E4',
+                          automargin: true,
+                        },
+                        xaxis: { title: '结束/结算年份（近15年）', tickangle: -45, gridcolor: '#E7E5E4', automargin: true },
+                        showlegend: false,
+                        margin: { t: 22, r: 14, b: 48, l: 50 },
+                      }}
+                    />
+                  ) : (
+                    <div className="h-[275px] flex items-center justify-center text-xs text-muted">暂无数据</div>
+                  )}
+                </div>
               </div>
             </div>
 
