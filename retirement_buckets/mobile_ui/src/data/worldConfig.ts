@@ -38,11 +38,13 @@ export interface BdcHoldingSpec {
   role: string
 }
 
-/** Exact 3 Selected US Blue-Chip BDCs (market-cap weighted ~$20.1B: ARCC leader + internally managed MAIN & CSWC) */
+/** Union of Top-3 Market Cap (ARCC/MAIN/OBDC) & Top-3 Internally Managed (MAIN/HTGC/CSWC), 50% Equal + 50% Mcap */
 export const BDC_TOP_HOLDINGS: BdcHoldingSpec[] = [
-  { ticker: 'ARCC', name: 'Ares Capital', weight: 0.64, role: '全美第一大蓝筹 BDC，穿越 2008 危机' },
-  { ticker: 'MAIN', name: 'Main Street', weight: 0.28, role: '内部管理第一王者，月度派息+特别分红' },
-  { ticker: 'CSWC', name: 'Capital SW', weight: 0.08, role: '老牌内部管理 BDC，1999起全周期实盘' },
+  { ticker: 'ARCC', name: 'Ares Capital', weight: 0.33, role: '市值第 1 龙头，穿越 2008 危机' },
+  { ticker: 'MAIN', name: 'Main Street (内管)', weight: 0.20, role: '市值第 2 & 内部管理第 1，月度派息王者' },
+  { ticker: 'OBDC', name: 'Blue Owl', weight: 0.19, role: '市值第 3，大型私募直贷蓝筹' },
+  { ticker: 'HTGC', name: 'Hercules (内管)', weight: 0.15, role: '内部管理第 2，科技与生命科学创投债' },
+  { ticker: 'CSWC', name: 'Capital SW (内管)', weight: 0.13, role: '内部管理第 3，1999起全周期实盘' },
 ]
 
 export interface CitySpec {
@@ -1122,11 +1124,11 @@ export const ASSET_FRIENDLY: Record<string, FriendlyAsset> = {
   BDC_TOP: {
     ticker: 'BDC_TOP',
     emoji: '🏦',
-    name: '3大蓝筹BDC收息篮',
-    short: '3大BDC',
+    name: '5大蓝筹BDC收息篮',
+    short: '5大BDC',
     bucketHint: 'income',
     color: '#A78BFA',
-    explain: 'ARCC 64% · MAIN 28%(内管) · CSWC 8%(内管) 市值加权',
+    explain: '市值前三∪内管前三（半等权半市值）：ARCC/MAIN/OBDC/HTGC/CSWC',
   },
   MLPX: {
     ticker: 'MLPX',

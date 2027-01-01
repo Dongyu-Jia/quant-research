@@ -97,9 +97,9 @@ ASSET_METADATA: dict[str, dict[str, str]] = {
         "proxy_note": "2013-08 前用北美四大管道龙头 (EPD/ENB/TRP/WMB) 等权扣 100bp 费率精确合成 (Corr 0.92)",
     },
     "BDC_TOP": {
-        "name": "3 大精选蓝筹 BDC 市值加权篮子 (ARCC/MAIN/CSWC)",
+        "name": "5 大蓝筹 BDC 合成篮子 (市值前三 ∪ 内部管理前三 · 半等权半市值)",
         "role": "income_credit",
-        "proxy_note": "按市值加权实盘合成 3 大精选蓝筹 BDC：ARCC 64% + MAIN 28% + CSWC 8%（2004-10 前 50% CSWC + 50% VWEHX，扣 15bp 调仓费）",
+        "proxy_note": "市值前三 (ARCC/MAIN/OBDC) ∪ 内部管理前三 (MAIN/HTGC/CSWC) 共 5 家，按 50% 等权 + 50% 市值加权：ARCC 33% + MAIN 20% + OBDC 19% + HTGC 15% + CSWC 13%（2004-10 前 50% CSWC + 50% VWEHX，扣 15bp 调仓费）",
     },
     "XLP": {
         "name": "美股必需消费 ETF",
@@ -155,11 +155,14 @@ BUCKET2_INCOME_DEFENSE_TICKERS: set[str] = {
     "TLT",
 }
 
-# Market-cap weights of Top-3 Selected Blue-Chip BDCs (~$20.1B combined mcap: ARCC #1 leader + MAIN & CSWC internally managed)
+# Union of Top-3 Overall Market Cap (ARCC/MAIN/OBDC) & Top-3 Internally Managed (MAIN/HTGC/CSWC) = 5 BDCs
+# Weighted 50% Equal-Weight + 50% Market-Cap Weight (~48% internally managed / ~52% mega-cap leaders)
 BDC_TOP_MCAP_WEIGHTS: dict[str, float] = {
-    "ARCC": 0.64,   # Ares Capital (~$13.0B, IPO 2004-10) — 全美最大 BDC 龙头，穿越 2008 危机
-    "MAIN": 0.28,   # Main Street Capital (~$5.6B, IPO 2007-10) — 内部管理第一王者，月度派息+特别分红
-    "CSWC": 0.08,   # Capital Southwest (~$1.5B, IPO 1961) — 老牌内部管理蓝筹 BDC，1999起全周期实盘数据
+    "ARCC": 0.33,   # Ares Capital (~$13.0B, IPO 2004-10) — 市值 #1 龙头，穿越 2008 危机
+    "MAIN": 0.20,   # Main Street Capital (~$5.6B, IPO 2007-10) — 市值 #2 & 内部管理 #1，月度派息王者
+    "OBDC": 0.19,   # Blue Owl Capital (~$5.0B, IPO 2019-07) — 市值 #3，大型私募直贷蓝筹
+    "HTGC": 0.15,   # Hercules Capital (~$3.0B, IPO 2005-06) — 内部管理 #2，科技/生命科学创投债龙头
+    "CSWC": 0.13,   # Capital Southwest (~$1.5B, IPO 1961) — 内部管理 #3，1999起全周期实盘数据
 }
 
 # Conservative structural annual cash distribution yields (used for Dividends-First cashflow waterfall).

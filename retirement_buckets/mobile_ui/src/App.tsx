@@ -1236,7 +1236,7 @@ export default function App() {
                           />
                         </div>
 
-                        {/* Explicit 3-Stock Blue-Chip BDC Breakdown (ARCC / MAIN / CSWC) */}
+                        {/* Explicit 5-Stock BDC Breakdown (Top-3 Mcap ∪ Top-3 Internally Managed) */}
                         {it.ticker === 'BDC_TOP' && (
                           <div className="pt-1.5 pl-6">
                             <button
@@ -1244,7 +1244,7 @@ export default function App() {
                               onClick={() => setShowBdcDetail((v) => !v)}
                               className="w-full flex items-center justify-between text-[10.5px] font-bold text-violet-300 hover:text-violet-200"
                             >
-                              <span>📋 拆解为 3 家美股蓝筹 BDC 实盘持仓</span>
+                              <span>📋 拆解为 5 家蓝筹 BDC（市值前三 ∪ 内管前三）</span>
                               {showBdcDetail ? (
                                 <ChevronUp className="w-3.5 h-3.5" />
                               ) : (

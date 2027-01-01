@@ -290,8 +290,8 @@ def load_historical_dataset(force_refresh: bool = False) -> dict[str, Any]:
     if not force_refresh and _PANEL_MEM_CACHE is not None:
         return _PANEL_MEM_CACHE
 
-    monthly_cache = CACHE_DIR / "monthly_panel_v8.parquet"
-    meta_cache = CACHE_DIR / "dataset_meta_v8.json"
+    monthly_cache = CACHE_DIR / "monthly_panel_v9.parquet"
+    meta_cache = CACHE_DIR / "dataset_meta_v9.json"
 
     if not force_refresh and _is_fresh(monthly_cache) and _is_fresh(meta_cache):
         m_df = pd.read_parquet(monthly_cache)
@@ -369,8 +369,8 @@ def load_historical_dataset(force_refresh: bool = False) -> dict[str, Any]:
         - (0.0100 / TRADING_DAYS_PER_YEAR)
     )
 
-    # Market-cap weighted Selected 3 Blue-Chip BDC Basket (`BDC_TOP`):
-    #   ARCC (64%) + MAIN (28%) + CSWC (8%) — #1 leader ARCC + internally managed MAIN & CSWC
+    # 50% Equal-Weight + 50% Market-Cap Weighted 5-Stock BDC Basket (`BDC_TOP`):
+    #   ARCC (33%) + MAIN (20%) + OBDC (19%) + HTGC (15%) + CSWC (13%)
     #   - From 2004-10 (ARCC IPO, joining live CSWC) onward: exact live daily market-cap-weighted return
     #     across all listed members (re-normalized daily across active constituents, minus 15bp/yr slippage).
     #   - Pre-2004-10 (1999-03..2004-10): 50% live CSWC + 50% VWEHX (Vanguard High-Yield Credit) minus 15bp/yr.
@@ -402,7 +402,7 @@ def load_historical_dataset(force_refresh: bool = False) -> dict[str, Any]:
         _audit_overlap("QQQI", raw["QQQI"], syn_qqqi, "Black-Scholes 月度 1.5%/7% OTM 认购价差 (0.80×VXN, -68bp ER)"),
         _audit_overlap("SCHD", raw["SCHD"], syn_schd, "Vanguard Equity Income (VEIPX)"),
         _audit_overlap("MLPX", raw["MLPX"], syn_mlpx, "北美管道等权 (EPD/ENB/TRP/WMB) - 100bp ER"),
-        _audit_overlap("BDC_TOP", raw["ARCC"], syn_bdc_top, "3大蓝筹BDC市值加权 (ARCC 64%/MAIN 28%/CSWC 8%，对比ARCC)"),
+        _audit_overlap("BDC_TOP", raw["ARCC"], syn_bdc_top, "5大蓝筹BDC半等权半市值 (ARCC 33%/MAIN 20%/OBDC 19%/HTGC 15%/CSWC 13%，对比ARCC)"),
         _audit_overlap("GLD", raw["GLD"], syn_gld, "COMEX GC=F + 2000 LBMA 定盘价 (-40bp ER)"),
         _audit_overlap("TLT", raw["TLT"], syn_tlt, "Vanguard Long-Term Treasury (VUSTX)"),
         _audit_overlap("IEF", raw["IEF"], syn_ief, "Vanguard Intermediate Treasury (VFITX)"),
