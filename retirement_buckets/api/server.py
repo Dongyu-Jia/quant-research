@@ -16,12 +16,16 @@ from retirement_buckets.api.schemas import (
 from retirement_buckets.config import ASSET_METADATA, RB_ROOT
 from retirement_buckets.data.historical_panel import load_historical_dataset
 from retirement_buckets.engine.schemes import (
+    _rescale_scheme_usd,
     evaluate_all_schemes,
     evaluate_single_scheme,
     optimize_robust_covariance_scheme,
     optimize_surplus_cagr,
     run_global_minimax_optimizer,
 )
+
+_ANALYZE_CACHE: dict[tuple, list[dict]] = {}
+_SURPLUS_CACHE: dict[tuple, dict] = {}
 
 app = FastAPI(
     title="Retirement Two-Bucket Minimum-Capital Planner (2000–2026)",
@@ -97,17 +101,33 @@ def api_analyze(req: PlanAnalyzeRequest) -> dict:
         m_ret = ds["monthly_returns"]
         meta = _clean_meta(ds["meta"])
         expense = _resolve_annual_expense(req, meta)
-        schemes = evaluate_all_schemes(
-            m_ret=m_ret,
-            annual_expense_usd=expense["annual_expense_usd"],
-            inflation_mode=req.inflation_mode,
-            disaster_cut=req.disaster_cut,
-            min_real_principal=req.min_real_principal,
-            min_path_floor=req.min_path_floor,
-            min_div_coverage=req.min_div_coverage,
-            cohort_scope=req.cohort_scope,
-            baselines_only=req.baselines_only,
+        cache_key = (
+            req.inflation_mode,
+            round(float(req.disaster_cut), 4),
+            round(float(req.min_real_principal), 4),
+            round(float(req.min_path_floor), 4),
+            round(float(req.min_div_coverage), 4),
+            req.cohort_scope,
+            bool(req.baselines_only),
         )
+        cached = _ANALYZE_CACHE.get(cache_key)
+        if cached is not None:
+            schemes = [_rescale_scheme_usd(sc, expense["annual_expense_usd"]) for sc in cached]
+        else:
+            schemes = evaluate_all_schemes(
+                m_ret=m_ret,
+                annual_expense_usd=expense["annual_expense_usd"],
+                inflation_mode=req.inflation_mode,
+                disaster_cut=req.disaster_cut,
+                min_real_principal=req.min_real_principal,
+                min_path_floor=req.min_path_floor,
+                min_div_coverage=req.min_div_coverage,
+                cohort_scope=req.cohort_scope,
+                baselines_only=req.baselines_only,
+            )
+            if len(_ANALYZE_CACHE) >= 64:
+                _ANALYZE_CACHE.clear()
+            _ANALYZE_CACHE[cache_key] = schemes
         return {
             "meta": meta,
             "expense": expense,
@@ -203,6 +223,24 @@ def api_surplus(req: SurplusCagrRequest) -> dict:
         m_ret = ds["monthly_returns"]
         meta = ds["meta"]
         expense = _resolve_annual_expense(req, meta)
+        cache_key = (
+            round(float(expense["annual_expense_usd"]), 0),
+            round(float(req.base_min_multiple), 4),
+            tuple(sorted((k, round(float(v), 4)) for k, v in req.base_b1_weights.items())),
+            tuple(sorted((k, round(float(v), 4)) for k, v in req.base_b2_weights.items())),
+            round(float(req.base_b1_init_share), 4),
+            req.base_mode,
+            round(float(req.base_refill_target_yrs), 2),
+            round(float(req.actual_capital_usd), 0),
+            tuple(sorted(req.allowed_tickers or [])),
+            round(float(req.surplus_max_single), 4),
+            req.inflation_mode,
+            round(float(req.disaster_cut), 4),
+            req.cohort_scope,
+        )
+        cached = _SURPLUS_CACHE.get(cache_key)
+        if cached is not None:
+            return {"expense": expense, "surplus": cached}
         res = optimize_surplus_cagr(
             m_ret=m_ret,
             annual_expense_usd=expense["annual_expense_usd"],
@@ -219,6 +257,9 @@ def api_surplus(req: SurplusCagrRequest) -> dict:
             disaster_cut=req.disaster_cut,
             cohort_scope=req.cohort_scope,
         )
+        if len(_SURPLUS_CACHE) >= 64:
+            _SURPLUS_CACHE.clear()
+        _SURPLUS_CACHE[cache_key] = res
         return {"expense": expense, "surplus": res}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

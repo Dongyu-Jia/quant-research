@@ -1065,35 +1065,18 @@ export default function App() {
           </button>
         </div>
 
-        <div className="order-2 md:order-3 flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              switchSuite('retirement', 'passport')
-              setMobileNavOpen(false)
-            }}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors shadow-sm whitespace-nowrap ${
-              suite === 'retirement' && retirementSubView === 'passport'
-                ? 'bg-rose-500 text-white ring-1 ring-rose-300'
-                : 'bg-rose-600/90 hover:bg-rose-500 text-white'
-            }`}
-            title="在「退休永续」内打开全球41城互动退休护照"
-          >
-            <span>🛂</span>
-            <span>退休护照</span>
-            <span className="hidden sm:inline text-[10px] text-rose-100 font-normal">互动版</span>
-          </button>
-          <div className="hidden xl:flex items-center gap-2 text-[11px] text-slate-400">
-            {suite === 'wealth' ? (
-              <span>估值引擎 · 协方差去噪 · 凯利求解 · 实盘执行</span>
-            ) : suite === 'retirement' ? (
-              retirementSubView === 'passport'
-                ? <span>全球 41 城退休护照 · 30 秒生成朋友圈海报</span>
-                : <span>最小本金双轨寻优 · 分红优先双桶 · 超额纯 CAGR</span>
+        <div className="order-2 md:order-3 hidden xl:flex items-center gap-2 text-[11px] text-slate-400 shrink-0">
+          {suite === 'wealth' ? (
+            <span>估值引擎 · 协方差去噪 · 凯利求解 · 实盘执行</span>
+          ) : suite === 'retirement' ? (
+            retirementSubView === 'passport' ? (
+              <span>全球 41 城退休护照 · 30 秒生成朋友圈海报</span>
             ) : (
-              <span>美国联邦+10州税 · 401k/Roth分账 · ACA 400% 断崖雷达</span>
-            )}
-          </div>
+              <span>最小本金双轨寻优 · 分红优先双桶 · 超额纯 CAGR</span>
+            )
+          ) : (
+            <span>美国联邦+10州税 · 401k/Roth分账 · ACA 400% 断崖雷达</span>
+          )}
         </div>
       </div>
 

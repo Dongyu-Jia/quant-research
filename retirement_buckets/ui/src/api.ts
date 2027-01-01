@@ -1,11 +1,43 @@
 import type { AnalyzeResponse, ExpenseConfig, SchemeResult, SurplusResult } from './types'
 
-async function postJSON<T>(url: string, body: Record<string, unknown>): Promise<T> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+async function postJSON<T>(
+  url: string,
+  body: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<T> {
+  let res: Response | null = null
+  let lastErr: unknown = null
+
+  // Automatic 1x retry on transient network errors (e.g. brief local server reload)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal,
+      })
+      break
+    } catch (e: any) {
+      if (e?.name === 'AbortError' || signal?.aborted) {
+        throw e
+      }
+      lastErr = e
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 700))
+      }
+    }
+  }
+
+  if (!res) {
+    const rawMsg = (lastErr as any)?.message || ''
+    throw new Error(
+      rawMsg === 'Failed to fetch' || rawMsg.includes('NetworkError')
+        ? '本地测算服务连接中断或正在重启，请稍等 2 秒后点击「测算最优方案」重试'
+        : rawMsg || '网络连接失败，请稍后重试'
+    )
+  }
+
   if (!res.ok) {
     let msg = `请求失败 (${res.status})`
     try {
@@ -29,17 +61,21 @@ async function postJSON<T>(url: string, body: Record<string, unknown>): Promise<
   return res.json()
 }
 
-export const analyzeSchemes = (payload: Record<string, unknown>) =>
-  postJSON<AnalyzeResponse>('api/analyze', payload)
+export const analyzeSchemes = (payload: Record<string, unknown>, signal?: AbortSignal) =>
+  postJSON<AnalyzeResponse>('api/analyze', payload, signal)
 
-export const evaluateCustomBucket = (payload: Record<string, unknown>) =>
-  postJSON<{ expense: ExpenseConfig; scheme: SchemeResult }>('api/custom', payload)
+export const evaluateCustomBucket = (payload: Record<string, unknown>, signal?: AbortSignal) =>
+  postJSON<{ expense: ExpenseConfig; scheme: SchemeResult }>('api/custom', payload, signal)
 
-export const runAutoOptimizer = (payload: Record<string, unknown>) =>
-  postJSON<{ expense: ExpenseConfig; scheme: SchemeResult; robust_scheme?: SchemeResult }>('api/optimize', payload)
+export const runAutoOptimizer = (payload: Record<string, unknown>, signal?: AbortSignal) =>
+  postJSON<{ expense: ExpenseConfig; scheme: SchemeResult; robust_scheme?: SchemeResult }>(
+    'api/optimize',
+    payload,
+    signal
+  )
 
-export const evaluateSurplusCagr = (payload: Record<string, unknown>) =>
-  postJSON<{ expense: ExpenseConfig; surplus: SurplusResult }>('api/surplus', payload)
+export const evaluateSurplusCagr = (payload: Record<string, unknown>, signal?: AbortSignal) =>
+  postJSON<{ expense: ExpenseConfig; surplus: SurplusResult }>('api/surplus', payload, signal)
 
 export function fmtUsdM(v: number | null | undefined): string {
   if (v === null || v === undefined || Number.isNaN(v)) return '不可行 (>65x)'

@@ -193,21 +193,29 @@ export default function App() {
     setCustomB2(toPct(sc.b2_weights))
   }, [])
 
-  // Load baselines + both optimized tracks (Robust Recommended default + Historical Optimal reference)
+  // Load baselines + both optimized tracks (debounced + AbortController so sliding never swamps the server!)
+  const isFirstLoadRef = useRef(true)
   useEffect(() => {
     let cancelled = false
-    async function initLoad() {
+    const controller = new AbortController()
+    const delayMs = isFirstLoadRef.current ? 0 : 320
+    isFirstLoadRef.current = false
+
+    const timer = window.setTimeout(async () => {
       setInitLoading(true)
       setErr(null)
       try {
         const [metaRes, optRes] = await Promise.all([
-          analyzeSchemes({ ...basePayload, baselines_only: true }),
-          runAutoOptimizer({
-            ...basePayload,
-            allowed_tickers: selectedTickersRef.current,
-            mode: 'auto',
-            max_single_weight: optMaxSingleRef.current,
-          }),
+          analyzeSchemes({ ...basePayload, baselines_only: true }, controller.signal),
+          runAutoOptimizer(
+            {
+              ...basePayload,
+              allowed_tickers: selectedTickersRef.current,
+              mode: 'auto',
+              max_single_weight: optMaxSingleRef.current,
+            },
+            controller.signal
+          ),
         ])
         if (cancelled) return
         setBaseData(metaRes)
@@ -225,14 +233,18 @@ export default function App() {
           setErr('当前约束下未找到可行解，请点开「高级规则与资产池」适当放宽分红比例、盘中底线或勾选更多高息/避险标的。')
         }
       } catch (e: any) {
-        if (!cancelled) setErr(e.message || '初始化测算失败')
+        if (!cancelled && e?.name !== 'AbortError') {
+          setErr(e.message || '初始化测算失败')
+        }
       } finally {
         if (!cancelled) setInitLoading(false)
       }
-    }
-    initLoad()
+    }, delayMs)
+
     return () => {
       cancelled = true
+      window.clearTimeout(timer)
+      controller.abort()
     }
   }, [basePayload, syncSchemeToCustom])
 
@@ -328,32 +340,40 @@ export default function App() {
       return
     }
     let cancelled = false
+    const controller = new AbortController()
     const timer = window.setTimeout(async () => {
       setSurplusLoading(true)
+      setErr(null)
       try {
-        const res = await evaluateSurplusCagr({
-          ...basePayload,
-          base_min_multiple: activeScheme.min_multiple,
-          base_mode: activeScheme.mode,
-          base_b1_init_share: activeScheme.b1_init_share,
-          base_refill_target_yrs: activeScheme.refill_target_yrs || 5.0,
-          base_b1_weights: activeScheme.b1_weights,
-          base_b2_weights: activeScheme.b2_weights,
-          actual_capital_usd: actualCapitalUsd,
-          allowed_tickers: selectedTickers,
-          surplus_max_single: surplusUncapped ? 1.0 : optMaxSingle,
-        })
+        const res = await evaluateSurplusCagr(
+          {
+            ...basePayload,
+            base_min_multiple: activeScheme.min_multiple,
+            base_mode: activeScheme.mode,
+            base_b1_init_share: activeScheme.b1_init_share,
+            base_refill_target_yrs: activeScheme.refill_target_yrs || 5.0,
+            base_b1_weights: activeScheme.b1_weights,
+            base_b2_weights: activeScheme.b2_weights,
+            actual_capital_usd: actualCapitalUsd,
+            allowed_tickers: selectedTickers,
+            surplus_max_single: surplusUncapped ? 1.0 : optMaxSingle,
+          },
+          controller.signal
+        )
         if (!cancelled) setSurplusData(res.surplus)
       } catch (e: any) {
-        if (!cancelled) setErr(e.message || '多余资金复利路径测算失败')
+        if (!cancelled && e?.name !== 'AbortError') {
+          setErr(e.message || '多余资金复利路径测算失败')
+        }
       } finally {
         if (!cancelled) setSurplusLoading(false)
       }
-    }, 110)
+    }, 350)
 
     return () => {
       cancelled = true
       window.clearTimeout(timer)
+      controller.abort()
     }
   }, [activeScheme, baseData, basePayload, actualCapitalUsd, selectedTickers, optMaxSingle, surplusUncapped])
 
