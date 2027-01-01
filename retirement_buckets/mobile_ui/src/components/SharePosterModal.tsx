@@ -212,9 +212,9 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
       ctx.shadowColor = 'rgba(0,0,0,0.45)'
       ctx.shadowBlur = 8
       ctx.fillStyle = '#FDE047'
-      ctx.font = '900 29px "PingFang SC", sans-serif'
+      ctx.font = '900 27px "PingFang SC", sans-serif'
       ctx.fillText(
-        `领完生活费后仍年化 +${(blendedCagr * 100).toFixed(1)}%`,
+        `领完生活费、扣完通胀后仍年化 +${(blendedCagr * 100).toFixed(1)}%`,
         boxX + 24,
         bannerY + 42,
         boxW - 48
@@ -257,7 +257,7 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
   const shareText = `🛂 AGI 来了，你准备好退休了吗？
 🌍 我要在 ${country.flag}${city.name} 退休！
 🧺 我的永续退休持仓：${holdingsText}
-📈 2000–2026 历史回测：扣完 26 年生活费仍年化 +${(blendedCagr * 100).toFixed(1)}%，18/18 周期全扛住！
+📈 2000–2026 历史回测：领完生活费、扣完通胀后仍年化 +${(blendedCagr * 100).toFixed(1)}%，18/18 周期全扛住！
 🔥 努力吧少年！来测测你的退休护照～`
 
   const handleCopyText = async () => {
