@@ -92,6 +92,68 @@ def md5_file(p: Path) -> str:
     return hashlib.md5(p.read_bytes()).hexdigest()
 
 
+# 15 shared dynamic right-side card background paintings (5 categories × 3 tiers: low / mid / high)
+CARD_VISUALS: list[tuple[str, str, str]] = [
+    ("housing", "low", "cozy sunlit minimalist studio apartment interior with warm wooden desk, potted plant & bright window morning light"),
+    ("housing", "mid", "spacious sunlit modern living room with floor-to-ceiling balcony glass doors, soft linen sofa & scenic green city view"),
+    ("housing", "high", "panoramic luxury cliffside glass penthouse villa with glowing twilight infinity pool & sweeping horizon view"),
+    ("food", "low", "warm inviting homemade local noodle bowl, fresh green vegetables & steaming teacup on sunlit wooden table"),
+    ("food", "mid", "vibrant artisanal cafe brunch, fresh sushi platter, pour-over coffee & tropical fruit on sunny terrace table"),
+    ("food", "high", "candlelit Michelin fine dining table with plated gourmet dishes, crystal wine glasses & golden evening harbor glow"),
+    ("transport", "low", "cute retro pastel electric scooter & sunlit neighborhood tram gliding along tree-lined boulevard"),
+    ("transport", "mid", "sleek modern silver SUV cruising peacefully along a sunlit scenic coastal highway with sparkling ocean"),
+    ("transport", "high", "luxury business-class jet window & sleek grand tourer parked by private coastal marina at golden sunset"),
+    ("healthcare", "low", "warm sunlit friendly neighborhood clinic reception with indoor greenery, tea & peaceful morning light"),
+    ("healthcare", "mid", "serene upscale private medical wellness center lounge with warm timber, sunlit garden courtyard & calm spa ambiance"),
+    ("healthcare", "high", "ultra-luxury sunlit longevity & concierge wellness sanctuary with tranquil reflecting pool & mountain view"),
+    ("leisure", "low", "peaceful sunlit independent bookshop cafe with open paperback, iced coffee & dappled park trees outside"),
+    ("leisure", "mid", "vibrant resort turquoise swimming pool, palm shade loungers & sunlit coastal weekend getaway"),
+    ("leisure", "high", "sleek white private yacht gliding across crystal emerald bay at golden sunset with champagne glasses"),
+]
+
+
+def cmd_next_cards(n: int = 5) -> None:
+    missing = []
+    for cat, lvl, desc in CARD_VISUALS:
+        f = SCENES_DIR / f"card_{cat}_{lvl}.webp"
+        if not (f.exists() and f.stat().st_size > 5_000):
+            prompt = (
+                f"Horizontal 16:9 scenic anime background illustration for a lifestyle card ({cat} - {lvl}): {desc}. "
+                f"Makoto Shinkai and Studio Ghibli anime film background art style, luminous atmosphere, clean composition focused on the right two-thirds, "
+                f"no text, no watermarks, no UI elements."
+            )
+            missing.append({"category": cat, "level": lvl, "prompt": prompt})
+        if len(missing) >= n:
+            break
+    print(json.dumps(missing, ensure_ascii=False, indent=2))
+
+
+def cmd_convert_card(cat: str, lvl: str, src_path: str) -> None:
+    src = Path(src_path)
+    if not src.exists():
+        raise FileNotFoundError(f"Source image not found: {src}")
+    dst = SCENES_DIR / f"card_{cat}_{lvl}.webp"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-i",
+            str(src),
+            "-vf",
+            "scale=480:270:force_original_aspect_ratio=increase,crop=480:270",
+            "-c:v",
+            "libwebp",
+            "-quality",
+            "82",
+            str(dst),
+        ],
+        check=True,
+    )
+    print(f"SAVED {dst} ({dst.stat().st_size} bytes, md5={md5_file(dst)})")
+
+
 def _ordered_city_ids() -> list[str]:
     ordered = [c for c in PRIORITY_CITIES if c in CITY_VISUALS]
     ordered += [c for c in CITY_VISUALS if c not in ordered]
@@ -222,8 +284,13 @@ if __name__ == "__main__":
         cmd_next_batch(n)
     elif cmd == "convert":
         cmd_convert(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif cmd == "next_cards":
+        n = int(sys.argv[2]) if len(sys.argv) > 2 else 5
+        cmd_next_cards(n)
+    elif cmd == "convert_card":
+        cmd_convert_card(sys.argv[2], sys.argv[3], sys.argv[4])
     elif cmd == "wire":
         cmd_wire_world_config()
     else:
-        print("Usage: tier_art_pipeline.py [status | next [N] | convert <city> <tier> <src> | wire]")
+        print("Usage: tier_art_pipeline.py [status | next [N] | next_cards [N] | convert <city> <tier> <src> | convert_card <cat> <lvl> <src> | wire]")
         sys.exit(1)

@@ -206,7 +206,7 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
             )}
           </div>
           <div className="flex items-center justify-between text-[10px] text-slate-300 num">
-            <span>👇 按住彩色圆点左右拖动微调（防误触）</span>
+            <span>👇 拖动圆点微调各项开销</span>
             <span>
               对照：
               {currency === 'CNY'
@@ -217,23 +217,62 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
           </div>
         </div>
 
-        {/* 6 Concrete Living Standard Pillars with Individual Sliders */}
+        {/* 6 Concrete Living Standard Pillars with Individual Sliders + Dynamic Right-Side Scene Art */}
         <div className="space-y-2.5">
           {plan.items.map((it) => {
             const pctNum = Math.round(it.share * 100)
             const isBuyHousingRow = it.key === 'housing' && isBuy
             const modified = !isBuyHousingRow && Math.abs(it.scale - 1.0) > 0.01
             const isZero = !isBuyHousingRow && it.scale <= 0.01
+
+            // Dynamic right-side card image for housing / food / transport / healthcare / leisure (shared across cities)
+            const hasCardArt =
+              it.key === 'housing' ||
+              it.key === 'food' ||
+              it.key === 'transport' ||
+              it.key === 'healthcare' ||
+              it.key === 'leisure'
+            const effectiveScale = isBuyHousingRow ? homePriceScale : it.scale
+            const tierAnchor =
+              tier.id === 'x1' ? 0.65 : tier.id === 'x2' ? 1.05 : tier.id === 'x35' ? 1.35 : 1.8
+            const visualScore = tierAnchor + (effectiveScale - 1.0) * 1.4
+            const artLevel = visualScore < 0.85 ? 'low' : visualScore < 1.55 ? 'mid' : 'high'
+            const cardArtSrc = hasCardArt ? `./scenes/card_${it.key}_${artLevel}.webp` : ''
+
             return (
               <div
                 key={it.key}
-                className={`rounded-2xl border px-3.5 py-2.5 space-y-1.5 transition-colors ${
+                className={`relative overflow-hidden rounded-2xl border px-3.5 py-2.5 space-y-1.5 transition-colors ${
                   modified
                     ? 'bg-black/58 border-amber-300/35'
                     : 'bg-black/48 border-white/12'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                {/* Right-side smoothly cross-fading lifestyle backdrop artwork */}
+                {hasCardArt && (
+                  <div className="pointer-events-none absolute inset-y-0 right-0 w-[58%] overflow-hidden">
+                    <img
+                      key={cardArtSrc}
+                      src={cardArtSrc}
+                      alt=""
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none'
+                      }}
+                      className={`w-full h-full object-cover object-center transition-all duration-300 ${
+                        isZero ? 'opacity-10 grayscale' : 'opacity-60'
+                      }`}
+                    />
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        background:
+                          'linear-gradient(90deg, rgba(10,14,24,0.98) 0%, rgba(10,14,24,0.72) 42%, rgba(10,14,24,0.20) 100%)',
+                      }}
+                    />
+                  </div>
+                )}
+
+                <div className="relative z-10 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span
                       className="w-2 h-2 rounded-full shrink-0"
@@ -241,40 +280,40 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
                     />
                     <span className="text-sm leading-none">{it.emoji}</span>
                     <span className="text-xs font-black text-white">{it.label}</span>
-                    <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-200 num">
+                    <span className="rounded-full bg-white/12 backdrop-blur-sm px-1.5 py-0.5 text-[9.5px] font-bold text-slate-100 num">
                       {pctNum}%
                     </span>
                     {modified && (
-                      <span className="rounded-full bg-amber-300/20 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-200 num">
+                      <span className="rounded-full bg-amber-300/25 backdrop-blur-sm px-1.5 py-0.5 text-[9px] font-extrabold text-amber-200 num">
                         {isZero ? '免此项' : `${it.scale.toFixed(2).replace(/\.00$/, '')}×`}
                       </span>
                     )}
                     {isBuyHousingRow && (
-                      <span className="rounded-full bg-sky-400/20 px-1.5 py-0.5 text-[9px] font-bold text-sky-200">
+                      <span className="rounded-full bg-sky-400/25 backdrop-blur-sm px-1.5 py-0.5 text-[9px] font-bold text-sky-100">
                         随房价联动
                       </span>
                     )}
                   </div>
                   <span
-                    className={`text-sm font-black num whitespace-nowrap shrink-0 ${
+                    className={`text-sm font-black num whitespace-nowrap shrink-0 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] ${
                       isZero ? 'text-slate-400' : 'text-emerald-300'
                     }`}
                   >
                     {formatMoney(it.monthlyUsd, currency, false)}
-                    <span className="text-[10px] text-slate-400 font-semibold">/月</span>
+                    <span className="text-[10px] text-slate-200 font-semibold">/月</span>
                   </span>
                 </div>
 
-                <div className="text-[10.5px] text-slate-300/90 leading-snug pl-3.5">
+                <div className="relative z-10 text-[10.5px] text-slate-200/95 leading-snug pl-3.5 drop-shadow-[0_1px_4px_rgba(0,0,0,0.75)]">
                   {isZero ? (
                     <span className="text-slate-400">已调为 0（暂无需此项支出）</span>
                   ) : (
                     <>
-                      <span className="font-bold text-amber-200/95">{it.headline}</span>
-                      <span className="text-slate-400"> · </span>
+                      <span className="font-bold text-amber-200">{it.headline}</span>
+                      <span className="text-slate-300"> · </span>
                       <span>{it.detail}</span>
                       {isBuyHousingRow && (
-                        <div className="text-[10px] text-sky-200/90 mt-0.5 num">
+                        <div className="text-[10px] text-sky-200/95 mt-0.5 num">
                           由上方房价 {formatMoney(plan.homePriceUsd, currency)} 自动推算：房产税{' '}
                           {formatMoney(plan.monthlyPropertyTaxUsd, currency, false)} + 物业维修{' '}
                           {formatMoney(plan.monthlyOwnMaintenanceUsd, currency, false)}
@@ -286,8 +325,8 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
 
                 {/* Direct Per-Item Thumb-Only Slider (hidden for Buy Housing since it's driven by Home Price above) */}
                 {!isBuyHousingRow && (
-                  <div className="flex items-center gap-2.5 pl-3.5 pt-0.5">
-                    <span className="text-[9.5px] text-slate-400 num shrink-0">0</span>
+                  <div className="relative z-10 flex items-center gap-2.5 pl-3.5 pt-0.5">
+                    <span className="text-[9.5px] text-slate-300 num shrink-0">0</span>
                     <ThumbOnlySlider
                       ariaLabel={`拖动圆点调节${it.label}预算`}
                       min={0}
@@ -297,7 +336,7 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
                       color={it.color}
                       onChange={(val) => onChangeCategoryScale(it.key, val)}
                     />
-                    <span className="text-[9.5px] text-slate-400 num shrink-0">2.5×</span>
+                    <span className="text-[9.5px] text-slate-300 num shrink-0">2.5×</span>
                   </div>
                 )}
               </div>
