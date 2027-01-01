@@ -7,6 +7,7 @@ import {
   ATLAS_TIER_ORDER,
   formatAxisCapital,
   formatExactHeroCapital,
+  formatUpgradeYears,
   type AtlasSummary,
   type AtlasTierKey,
   type CityAtlasEvaluation,
@@ -297,14 +298,18 @@ export const AtlasShareModal: React.FC<AtlasShareModalProps> = ({
       ctx.fillText(meta.vibeTag, W - 82, curY + 41)
       ctx.textAlign = 'left'
 
-      // City pills
-      const shown = list.slice(0, maxPerRow * 2)
+      // City pills (with compact +1 upgrade years when applicable)
+      const shown = list.slice(0, 8)
       let px = 82
       let py = curY + 66
-      ctx.font = 'bold 21px "PingFang SC", sans-serif'
+      ctx.font = 'bold 20px "PingFang SC", sans-serif'
       for (const ev of shown) {
-        const txt = `${ev.country.flag} ${ev.geo.shortName}`
-        const w = ctx.measureText(txt).width + 28
+        const upHint =
+          tk !== 'x7' && ev.upgrade1 && ev.upgrade1.yearsFromNow !== null
+            ? ` ${formatUpgradeYears(ev.upgrade1.yearsFromNow)}↑`
+            : ''
+        const txt = `${ev.country.flag} ${ev.geo.shortName}${upHint}`
+        const w = ctx.measureText(txt).width + 24
         if (px + w > W - 82) {
           px = 82
           py += 44
@@ -314,8 +319,8 @@ export const AtlasShareModal: React.FC<AtlasShareModalProps> = ({
         roundRect(ctx, px, py, w, 34, 17)
         ctx.fill()
         ctx.fillStyle = '#F8FAFC'
-        ctx.fillText(txt, px + 14, py + 24)
-        px += w + 10
+        ctx.fillText(txt, px + 12, py + 24)
+        px += w + 8
       }
 
       if (list.length > shown.length) {

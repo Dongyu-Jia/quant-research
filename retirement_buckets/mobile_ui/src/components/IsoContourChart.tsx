@@ -4,7 +4,9 @@ import { formatMoney, type CurrencyMode } from '../data/worldConfig'
 import {
   ATLAS_TIER_META,
   formatAxisCapital,
+  formatUpgradeYears,
   type CityAtlasEvaluation,
+  type CustomCityUpgradePlan,
 } from '../data/isoCapitalEngine'
 
 interface IsoContourChartProps {
@@ -12,6 +14,7 @@ interface IsoContourChartProps {
   capitalUsd: number
   currency: CurrencyMode
   selectedCityId: string | null
+  customPlan?: CustomCityUpgradePlan | null
   onSelectCity: (cityId: string) => void
   onOpenDetail: (ev: CityAtlasEvaluation) => void
 }
@@ -67,6 +70,7 @@ export const IsoContourChart: React.FC<IsoContourChartProps> = ({
   capitalUsd,
   currency,
   selectedCityId,
+  customPlan,
   onSelectCity,
   onOpenDetail,
 }) => {
@@ -211,6 +215,34 @@ export const IsoContourChart: React.FC<IsoContourChartProps> = ({
   const activeEv = activeIdx >= 0 ? sorted[activeIdx] : null
   const isoY = yOfUsd(capitalUsd)
 
+  // If customPlan matches the active inspected city and user chose a specific tier, mirror its exact upgrade years on the chart
+  const activeCustom =
+    activeEv && customPlan && customPlan.cityEval.city.id === activeEv.city.id ? customPlan : null
+  const chartU1 = activeCustom
+    ? activeCustom.nextUpgrade1
+      ? {
+          targetTier: activeCustom.nextUpgrade1.targetTier,
+          targetShortLabel: activeCustom.nextUpgrade1.targetShortLabel,
+          targetColor: activeCustom.nextUpgrade1.targetColor,
+          targetRequiredUsd: activeCustom.nextUpgrade1.targetRequiredUsd,
+          yearsFromNow: activeCustom.nextUpgrade1.stepUpYears,
+          isUnlockStep: activeCustom.shortfallUsd > 0,
+        }
+      : null
+    : activeEv?.upgrade1 || null
+  const chartU2 = activeCustom
+    ? activeCustom.nextUpgrade2
+      ? {
+          targetTier: activeCustom.nextUpgrade2.targetTier,
+          targetShortLabel: activeCustom.nextUpgrade2.targetShortLabel,
+          targetColor: activeCustom.nextUpgrade2.targetColor,
+          targetRequiredUsd: activeCustom.nextUpgrade2.targetRequiredUsd,
+          yearsFromNow: activeCustom.nextUpgrade2.stepUpYears,
+          isUnlockStep: false,
+        }
+      : null
+    : activeEv?.upgrade2 || null
+
   const selectByClientX = (clientX: number) => {
     const svg = svgRef.current
     if (!svg || n === 0) return
@@ -271,11 +303,35 @@ export const IsoContourChart: React.FC<IsoContourChartProps> = ({
                   ≈ {activeEv.equivMultiple.toFixed(1)}×中位
                 </span>
               </div>
-              <div className="text-[10.5px] text-slate-300/80 truncate mt-0.5">
+              <div className="text-[10.5px] text-slate-300/85 truncate mt-0.5 flex items-center gap-1.5 flex-wrap">
+                {activeEv.unlockedTier === 'x7' && (!activeCustom || activeCustom.chosenTier === 'x7') ? (
+                  <span className="text-amber-200/95 font-bold">
+                    🏆 已登顶大富豪 · 10年复利净资产 ×{activeEv.wealth10YrMult.toFixed(1)}
+                  </span>
+                ) : (
+                  <>
+                    {chartU1 && (
+                      <span className="font-bold num" style={{ color: chartU1.targetColor }}>
+                        {chartU1.isUnlockStep ? '复利' : '升一级 '}
+                        {formatUpgradeYears(chartU1.yearsFromNow)}→{chartU1.targetShortLabel}
+                      </span>
+                    )}
+                    {chartU2 && (
+                      <>
+                        <span className="text-slate-500">·</span>
+                        <span className="font-bold num" style={{ color: chartU2.targetColor }}>
+                          升两级 {formatUpgradeYears(chartU2.yearsFromNow)}→{chartU2.targetShortLabel}
+                        </span>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+              <div className="text-[10px] text-slate-400 truncate mt-0.5">
                 {activeEv.unlockedTier === 'x7'
-                  ? `已超顶配线 +${formatMoney(activeEv.surplusAboveTierUsd, currency)}`
+                  ? `已超顶配线 +${formatMoney(activeEv.surplusAboveTierUsd, currency)} · 点开看生活Style`
                   : activeEv.nextTierKey
-                    ? `距${ATLAS_TIER_META[activeEv.nextTierKey].label}还差 ${formatMoney(activeEv.gapToNextUsd, currency)} · 点开看生活Style`
+                    ? `距${ATLAS_TIER_META[activeEv.nextTierKey].label}(含+${Math.round(activeEv.tiers[activeEv.nextTierKey].extraRatio * 100)}%额外)还差 ${formatMoney(activeEv.gapToNextUsd, currency)}`
                     : activeEv.flavorTagline}
               </div>
             </div>
@@ -390,31 +446,114 @@ export const IsoContourChart: React.FC<IsoContourChartProps> = ({
             </text>
           ))}
 
-          {/* Active City Vertical Inspection Crosshair & 4-Tier Markers */}
-          {activeEv && activeIdx >= 0 && (
-            <g>
-              <line
-                x1={xOfIndex(activeIdx)}
-                y1={PAD_T}
-                x2={xOfIndex(activeIdx)}
-                y2={PAD_T + plotH}
-                stroke="rgba(255,255,255,0.42)"
-                strokeWidth="1"
-                strokeDasharray="3 2"
-              />
-              {(['x1', 'x2', 'x35', 'x7'] as const).map((tk) => (
-                <circle
-                  key={tk}
-                  cx={xOfIndex(activeIdx)}
-                  cy={yOfUsd(activeEv.tiers[tk].totalRequiredUsd)}
-                  r="2.6"
-                  fill={ATLAS_TIER_META[tk].color}
-                  stroke="#07101C"
+          {/* Active City Vertical Inspection Crosshair, 4-Tier Markers & Upgrade Ladder */}
+          {activeEv && activeIdx >= 0 && (() => {
+            const cx = xOfIndex(activeIdx)
+            const placeLeft = cx > W - PAD_R - 92
+            const u1 = chartU1
+            const u2 = chartU2
+            const y1 = u1 ? yOfUsd(u1.targetRequiredUsd) : null
+            const y2 = u2 ? yOfUsd(u2.targetRequiredUsd) : null
+
+            // Prevent badge collision if y1 and y2 are vertically close
+            let labelY1 = y1 !== null ? Math.max(PAD_T + 10, Math.min(PAD_T + plotH - 10, y1)) : null
+            let labelY2 = y2 !== null ? Math.max(PAD_T + 10, Math.min(PAD_T + plotH - 10, y2)) : null
+            if (labelY1 !== null && labelY2 !== null && Math.abs(labelY1 - labelY2) < 18) {
+              labelY2 = Math.max(PAD_T + 10, labelY1 - 18)
+            }
+
+            const renderBadge = (
+              label: string,
+              by: number,
+              color: string,
+              key: string
+            ) => {
+              const bw = Math.max(66, label.length * 7.8 + 12)
+              const bx = placeLeft ? cx - bw - 7 : cx + 7
+              return (
+                <g key={key} transform={`translate(${bx.toFixed(1)}, ${(by - 8).toFixed(1)})`}>
+                  <rect
+                    x="0"
+                    y="0"
+                    width={bw}
+                    height="16"
+                    rx="8"
+                    fill="rgba(7, 16, 28, 0.92)"
+                    stroke={color}
+                    strokeWidth="1.1"
+                  />
+                  <text
+                    x={bw / 2}
+                    y="11"
+                    textAnchor="middle"
+                    fill={color}
+                    fontSize="8.8"
+                    fontWeight="800"
+                    className="num"
+                  >
+                    {label}
+                  </text>
+                </g>
+              )
+            }
+
+            return (
+              <g>
+                <line
+                  x1={cx}
+                  y1={PAD_T}
+                  x2={cx}
+                  y2={PAD_T + plotH}
+                  stroke="rgba(255,255,255,0.34)"
                   strokeWidth="1"
+                  strokeDasharray="3 2"
                 />
-              ))}
-            </g>
-          )}
+
+                {/* Illuminated Upgrade Ladder Beam from Iso-Line up to Upgrade 1 & Upgrade 2 */}
+                {y1 !== null && (
+                  <line
+                    x1={cx}
+                    y1={isoY}
+                    x2={cx}
+                    y2={y2 !== null ? y2 : y1}
+                    stroke="#FFDF6B"
+                    strokeWidth="2.4"
+                    strokeOpacity="0.88"
+                  />
+                )}
+
+                {(['x1', 'x2', 'x35', 'x7'] as const).map((tk) => {
+                  const isTarget = tk === u1?.targetTier || tk === u2?.targetTier
+                  return (
+                    <circle
+                      key={tk}
+                      cx={cx}
+                      cy={yOfUsd(activeEv.tiers[tk].totalRequiredUsd)}
+                      r={isTarget ? 4.2 : 2.5}
+                      fill={ATLAS_TIER_META[tk].color}
+                      stroke={isTarget ? '#FFFFFF' : '#07101C'}
+                      strokeWidth={isTarget ? 1.4 : 1}
+                    />
+                  )
+                })}
+
+                {u1 && labelY1 !== null &&
+                  renderBadge(
+                    `↑${formatUpgradeYears(u1.yearsFromNow)} ${u1.targetShortLabel}`,
+                    labelY1,
+                    u1.targetColor,
+                    'u1'
+                  )}
+                {u2 && labelY2 !== null &&
+                  renderBadge(
+                    `↑${formatUpgradeYears(u2.yearsFromNow)} ${u2.targetShortLabel}`,
+                    labelY2,
+                    u2.targetColor,
+                    'u2'
+                  )}
+              </g>
+            )
+          })()}
 
           {/* THE HERO ISO-CAPITAL HORIZONTAL LINE ("你的等退休金额线") */}
           <g>
@@ -446,28 +585,35 @@ export const IsoContourChart: React.FC<IsoContourChartProps> = ({
               )
             })}
 
-            {/* Floating Pill Tag on the Iso-Line */}
-            <g transform={`translate(${PAD_L + 4}, ${Math.max(PAD_T + 11, Math.min(PAD_T + plotH - 9, isoY - 12))})`}>
-              <rect
-                x="0"
-                y="-9"
-                width="104"
-                height="16"
-                rx="8"
-                fill="rgba(255, 223, 107, 0.95)"
-              />
-              <text
-                x="52"
-                y="2.2"
-                textAnchor="middle"
-                fill="#0B1320"
-                fontSize="9.2"
-                fontWeight="900"
-                className="num"
-              >
-                等额线 {formatAxisCapital(capitalUsd, currency)}
-              </text>
-            </g>
+            {/* Floating Pill Tag on the Iso-Line (flips to right side if inspected city is near left edge) */}
+            {(() => {
+              const activeX = activeIdx >= 0 ? xOfIndex(activeIdx) : PAD_L + plotW * 0.5
+              const tagX = activeX < PAD_L + 125 ? W - PAD_R - 108 : PAD_L + 4
+              const tagY = Math.max(PAD_T + 11, Math.min(PAD_T + plotH - 9, isoY + 15))
+              return (
+                <g transform={`translate(${tagX.toFixed(1)}, ${tagY.toFixed(1)})`}>
+                  <rect
+                    x="0"
+                    y="-9"
+                    width="104"
+                    height="16"
+                    rx="8"
+                    fill="rgba(255, 223, 107, 0.95)"
+                  />
+                  <text
+                    x="52"
+                    y="2.2"
+                    textAnchor="middle"
+                    fill="#0B1320"
+                    fontSize="9.2"
+                    fontWeight="900"
+                    className="num"
+                  >
+                    等额线 {formatAxisCapital(capitalUsd, currency)}
+                  </text>
+                </g>
+              )
+            })()}
           </g>
 
           {/* Bottom X-axis Baseline & Clean Anchor City Ticks */}

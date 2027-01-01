@@ -22,6 +22,7 @@ export type AtlasTierKey = LifestyleTierId | 'locked'
 export type AtlasRegionKey = 'all' | 'china' | 'asia' | 'americas' | 'europe_au_me'
 export type ExtraInvestmentMode = 'tier_default' | 'zero' | 'flat_25' | 'flat_50'
 export type DisasterRuleMode = 'tier_default' | DisasterCutKey
+export type CompoundingPaceMode = 'conservative_2000' | 'historical_avg'
 
 export interface AtlasTierMeta {
   key: AtlasTierKey
@@ -178,12 +179,23 @@ export const CITY_GEO: Record<string, CityGeoMeta> = {
   dubai: { lon: 55.27, lat: 25.2, region: 'europe_au_me', shortName: '迪拜' },
 }
 
+interface PresetCohortLite {
+  y: number
+  h: number
+  b: number
+  s: number
+}
+
 interface PresetSchemeLite {
   min_multiple: number
   effective_weights: Record<string, number>
   b2_weights: Record<string, number>
   surplus_model: {
     surplus_weights: Record<string, number>
+    base_2000_real_cagr: number
+    surplus_2000_real_cagr: number
+    surplus_avg_real_cagr: number
+    cohorts?: PresetCohortLite[]
   }
 }
 
@@ -213,6 +225,20 @@ export interface CityTierMatrix {
   tiers: Record<LifestyleTierId, TierRequirementSnapshot>
 }
 
+export interface UpgradeMilestone {
+  targetTier: LifestyleTierId
+  targetLabel: string
+  targetShortLabel: string
+  targetEmoji: string
+  targetColor: string
+  targetExtraPct: number
+  targetRequiredUsd: number
+  /** Cumulative years from today until real net worth hits targetRequiredUsd (incl. target tier's default extra investment) */
+  yearsFromNow: number | null
+  /** True when starting from locked (<1x), i.e., compounding without living withdrawals until unlocking 1x */
+  isUnlockStep?: boolean
+}
+
 export interface CityAtlasEvaluation {
   country: CountrySpec
   city: CitySpec
@@ -234,6 +260,12 @@ export interface CityAtlasEvaluation {
   /** Exact monthly baseline of the active displayTier */
   tierBaselineMonthlyUsd: number
   activeSnapshot: TierRequirementSnapshot
+  /** Upgrade +1 tier timeline (including matching next tier's full extra investment + home upgrade) */
+  upgrade1: UpgradeMilestone | null
+  /** Upgrade +2 tiers timeline (after living at tier+1, then compounding to match tier+2's full extra investment) */
+  upgrade2: UpgradeMilestone | null
+  /** 10-year real net worth multiple while living at current tier (especially informative when already x7) */
+  wealth10YrMult: number
   flavorTagline: string
   flavorSpeech: string
   artwork: string
@@ -384,6 +416,410 @@ function interpolateLogMultiple(
   return 7.0 * (safeVal / Math.max(c7, 1))
 }
 
+const TIER_LADDER_ASC: LifestyleTierId[] = ['x1', 'x2', 'x35', 'x7']
+const MAX_UPGRADE_HORIZON_YRS = 60
+
+function getRealGrowthRates(
+  disasterKey: DisasterCutKey,
+  paceMode: CompoundingPaceMode,
+  extraTaxDrag: number
+): { baseRealCagr: number; extraRealCagr: number } {
+  const sm = getScheme(disasterKey).surplus_model
+  let baseCagr = sm.base_2000_real_cagr
+  let rawExtraCagr = sm.surplus_2000_real_cagr
+
+  if (paceMode === 'historical_avg') {
+    const cohorts = sm.cohorts || []
+    if (cohorts.length > 0) {
+      baseCagr =
+        cohorts.reduce((acc, c) => acc + (Math.pow(Math.max(c.b, 1e-4), 1 / Math.max(c.h, 1)) - 1), 0) /
+        cohorts.length
+    }
+    // Use moderate historical midpoint (blending 2000 crash & full cohort average, capped conservatively at 11.5% real)
+    rawExtraCagr = Math.min(0.115, (sm.surplus_2000_real_cagr + sm.surplus_avg_real_cagr) * 0.5)
+  }
+
+  const extraRealCagr = Math.max(0.01, (1 + rawExtraCagr) * Math.max(0.5, 1 - extraTaxDrag) - 1)
+  return { baseRealCagr: Math.max(0, baseCagr), extraRealCagr }
+}
+
+/**
+ * Simulate exact real (inflation-adjusted) wealth compounding while living at the current tier,
+ * calculating how many years it takes to level up +1 tier and +2 tiers.
+ * Crucially, EVERY upgrade requires total real net worth to reach the NEXT tier's FULL threshold,
+ * including the next tier's default extra investment (+25%/+50%/+100%), US tax gross-up, and home upgrade.
+ */
+function simulateCityUpgrades(params: {
+  capitalUsd: number
+  tiers: Record<LifestyleTierId, TierRequirementSnapshot>
+  unlockedTier: AtlasTierKey
+  paceMode: CompoundingPaceMode
+}): {
+  upgrade1: UpgradeMilestone | null
+  upgrade2: UpgradeMilestone | null
+  wealth10YrMult: number
+} {
+  const { capitalUsd, tiers, unlockedTier, paceMode } = params
+  const safeCap = Math.max(10_000, capitalUsd)
+
+  const makeMilestone = (
+    targetTier: LifestyleTierId,
+    yearsFromNow: number | null,
+    isUnlockStep = false
+  ): UpgradeMilestone => {
+    const snap = tiers[targetTier]
+    const meta = ATLAS_TIER_META[targetTier]
+    return {
+      targetTier,
+      targetLabel: meta.label,
+      targetShortLabel: meta.shortLabel,
+      targetEmoji: meta.emoji,
+      targetColor: meta.color,
+      targetExtraPct: Math.round(snap.extraRatio * 100),
+      targetRequiredUsd: snap.totalRequiredUsd,
+      yearsFromNow,
+      isUnlockStep,
+    }
+  }
+
+  // Compute 10-year real wealth multiplier at current unlocked tier (or pure rocket if locked)
+  const calc10YrMult = (): number => {
+    if (unlockedTier === 'locked') {
+      const snap = tiers.x1
+      const { extraRealCagr } = getRealGrowthRates(snap.disasterKey, paceMode, snap.usTax.extraAnnualTaxDrag)
+      return Math.pow(1 + extraRealCagr, 10)
+    }
+    const snap = tiers[unlockedTier]
+    const { baseRealCagr, extraRealCagr } = getRealGrowthRates(
+      snap.disasterKey,
+      paceMode,
+      snap.usTax.extraAnnualTaxDrag
+    )
+    const home = snap.homePriceUsd
+    const base = snap.livingCapUsd
+    const extra = Math.max(0, safeCap - home - base)
+    const end10 = home + base * Math.pow(1 + baseRealCagr, 10) + extra * Math.pow(1 + extraRealCagr, 10)
+    return end10 / safeCap
+  }
+
+  const wealth10YrMult = calc10YrMult()
+
+  if (unlockedTier === 'x7') {
+    return { upgrade1: null, upgrade2: null, wealth10YrMult }
+  }
+
+  let curIdx = unlockedTier === 'locked' ? -1 : TIER_LADDER_ASC.indexOf(unlockedTier)
+  let elapsed = 0
+  let curWealth = safeCap
+  const milestones: UpgradeMilestone[] = []
+
+  // If currently below 1x, simulate pure compounding (working / no living draw yet) until unlocking 1x
+  if (curIdx === -1) {
+    const snapX1 = tiers.x1
+    const { extraRealCagr } = getRealGrowthRates(snapX1.disasterKey, paceMode, snapX1.usTax.extraAnnualTaxDrag)
+    const target = snapX1.totalRequiredUsd
+    const yrs = Math.log(target / curWealth) / Math.log(1 + extraRealCagr)
+    if (!Number.isFinite(yrs) || yrs > MAX_UPGRADE_HORIZON_YRS) {
+      return {
+        upgrade1: makeMilestone('x1', null, true),
+        upgrade2: null,
+        wealth10YrMult,
+      }
+    }
+    elapsed += Math.max(0.1, yrs)
+    curWealth = target
+    curIdx = 0
+    milestones.push(makeMilestone('x1', elapsed, true))
+  }
+
+  // Step through up to 2 upgrades while living at curIdx and re-bucketing upon each upgrade
+  while (curIdx < TIER_LADDER_ASC.length - 1 && milestones.length < 2) {
+    const curTierKey = TIER_LADDER_ASC[curIdx]
+    const nextTierKey = TIER_LADDER_ASC[curIdx + 1]
+    const curSnap = tiers[curTierKey]
+    const nextSnap = tiers[nextTierKey]
+    const { baseRealCagr, extraRealCagr } = getRealGrowthRates(
+      curSnap.disasterKey,
+      paceMode,
+      curSnap.usTax.extraAnnualTaxDrag
+    )
+
+    const home = curSnap.homePriceUsd
+    let base = curSnap.livingCapUsd
+    let extra = Math.max(0, curWealth - home - base)
+    const target = nextSnap.totalRequiredUsd
+
+    let stepYrs: number | null = null
+    const maxStepYrs = Math.max(1, Math.ceil(MAX_UPGRADE_HORIZON_YRS - elapsed))
+
+    for (let y = 1; y <= maxStepYrs; y++) {
+      const prevW = home + base + extra
+      const nextBase = base * (1 + baseRealCagr)
+      const nextExtra = extra * (1 + extraRealCagr)
+      const nextW = home + nextBase + nextExtra
+      if (nextW >= target) {
+        const frac = (target - prevW) / Math.max(nextW - prevW, 1e-6)
+        stepYrs = y - 1 + Math.max(0, Math.min(1, frac))
+        break
+      }
+      base = nextBase
+      extra = nextExtra
+    }
+
+    if (stepYrs === null || elapsed + stepYrs > MAX_UPGRADE_HORIZON_YRS) {
+      milestones.push(makeMilestone(nextTierKey, null, false))
+      break
+    }
+
+    elapsed += Math.max(0.1, stepYrs)
+    curWealth = target
+    curIdx += 1
+    milestones.push(makeMilestone(nextTierKey, elapsed, false))
+  }
+
+  return {
+    upgrade1: milestones[0] || null,
+    upgrade2: milestones[1] || null,
+    wealth10YrMult,
+  }
+}
+
+export function formatUpgradeYears(years: number | null): string {
+  if (years === null || !Number.isFinite(years)) return `>${MAX_UPGRADE_HORIZON_YRS}年`
+  if (years < 1) return `${Math.max(0.2, years).toFixed(1)}年`
+  if (years < 10) return `${years.toFixed(1)}年`
+  return `${Math.round(years)}年`
+}
+
+export interface CustomUpgradeMilestone {
+  targetTier: LifestyleTierId
+  targetLabel: string
+  targetShortLabel: string
+  targetEmoji: string
+  targetColor: string
+  targetExtraPct: number
+  targetRequiredUsd: number
+  alreadyReached: boolean
+  /** Cumulative years when upgrading step-by-step through intermediate tiers */
+  stepUpYears: number | null
+  /** Cumulative years if staying at chosenTier living cost all the way until jumping directly to targetTier */
+  directJumpYears: number | null
+}
+
+export interface CustomCityUpgradePlan {
+  cityEval: CityAtlasEvaluation
+  chosenTier: LifestyleTierId
+  chosenSnap: TierRequirementSnapshot
+  /** Home purchase (if buying) + living bucket required to live at chosenTier */
+  coreRequiredUsd: number
+  /** Automatic remainder allocated to the extra investment rocket bucket */
+  autoExtraUsd: number
+  /** autoExtraUsd / chosenSnap.livingCapUsd */
+  autoExtraRatio: number
+  /** Shortfall if capitalUsd < coreRequiredUsd (0 when funded) */
+  shortfallUsd: number
+  /** Years for current capitalUsd to compound (without living draw) to cover coreRequiredUsd if shortfall > 0 */
+  unlockCoreYears: number | null
+  effectiveBaseCagr: number
+  effectiveExtraCagr: number
+  /** All tiers strictly above chosenTier, ordered ascending */
+  milestones: CustomUpgradeMilestone[]
+  /** Next 1st unreached upgrade tier above chosenTier (if any) */
+  nextUpgrade1: CustomUpgradeMilestone | null
+  /** Next 2nd unreached upgrade tier above chosenTier (if any) */
+  nextUpgrade2: CustomUpgradeMilestone | null
+  wealth10YrMult: number
+}
+
+/**
+ * Given a user's total capital, a chosen city, and a chosen living tier (which may be lower OR higher than
+ * the auto-unlocked tier), automatically assigns all remaining capital above (living bucket + home price)
+ * to the Extra Investment Rocket bucket, and computes exact years to level up +1 / +2 tiers in this city
+ * (where every upgrade must match the target tier's full threshold including its default extra investment).
+ */
+export function computeCustomCityUpgradePlan(params: {
+  cityEval: CityAtlasEvaluation
+  capitalUsd: number
+  chosenTier: LifestyleTierId
+  paceMode: CompoundingPaceMode
+}): CustomCityUpgradePlan {
+  const { cityEval, capitalUsd, chosenTier, paceMode } = params
+  const safeCap = Math.max(10_000, capitalUsd)
+  const chosenSnap = cityEval.tiers[chosenTier]
+  const coreRequiredUsd = chosenSnap.homePriceUsd + chosenSnap.livingCapUsd
+  const shortfallUsd = Math.max(0, coreRequiredUsd - safeCap)
+  const autoExtraUsd = Math.max(0, safeCap - coreRequiredUsd)
+  const autoExtraRatio = autoExtraUsd / Math.max(chosenSnap.livingCapUsd, 1)
+
+  const { baseRealCagr, extraRealCagr } = getRealGrowthRates(
+    chosenSnap.disasterKey,
+    paceMode,
+    chosenSnap.usTax.extraAnnualTaxDrag
+  )
+
+  // Helper: simulate years from (home, base, extra) under (gBase, gExtra) to reach targetUsd
+  const solveSingleStageYears = (
+    home: number,
+    initBase: number,
+    initExtra: number,
+    gBase: number,
+    gExtra: number,
+    targetUsd: number,
+    maxYrs: number
+  ): number | null => {
+    if (home + initBase + initExtra >= targetUsd) return 0
+    let b = initBase
+    let e = initExtra
+    const capYrs = Math.max(1, Math.ceil(maxYrs))
+    for (let y = 1; y <= capYrs; y++) {
+      const prevW = home + b + e
+      const nb = b * (1 + gBase)
+      const ne = e * (1 + gExtra)
+      const nextW = home + nb + ne
+      if (nextW >= targetUsd) {
+        const frac = (targetUsd - prevW) / Math.max(nextW - prevW, 1e-6)
+        return y - 1 + Math.max(0, Math.min(1, frac))
+      }
+      b = nb
+      e = ne
+    }
+    return null
+  }
+
+  // If capital is short of chosenTier's living bucket core, estimate passive compounding years to unlock chosenTier
+  let unlockCoreYears: number | null = null
+  if (shortfallUsd > 0) {
+    const yrs = Math.log(coreRequiredUsd / safeCap) / Math.log(1 + extraRealCagr)
+    unlockCoreYears = Number.isFinite(yrs) && yrs <= MAX_UPGRADE_HORIZON_YRS ? Math.max(0.1, yrs) : null
+  }
+
+  // 10-year real wealth multiple staying at chosenTier (or passive compounding if locked)
+  const wealth10YrMult =
+    shortfallUsd > 0
+      ? Math.pow(1 + extraRealCagr, 10)
+      : (chosenSnap.homePriceUsd +
+          chosenSnap.livingCapUsd * Math.pow(1 + baseRealCagr, 10) +
+          autoExtraUsd * Math.pow(1 + extraRealCagr, 10)) /
+        safeCap
+
+  const startIdx = TIER_LADDER_ASC.indexOf(chosenTier)
+  const milestones: CustomUpgradeMilestone[] = []
+
+  // Step-by-step state (starts from chosenTier once unlocked)
+  let stepElapsed = shortfallUsd > 0 ? (unlockCoreYears ?? MAX_UPGRADE_HORIZON_YRS + 1) : 0
+  let stepBlocked = shortfallUsd > 0 && unlockCoreYears === null
+  let stepCurTierIdx = startIdx
+  let stepCurWealth = shortfallUsd > 0 ? coreRequiredUsd : safeCap
+
+  for (let tIdx = startIdx + 1; tIdx < TIER_LADDER_ASC.length; tIdx++) {
+    const targetTier = TIER_LADDER_ASC[tIdx]
+    const targetSnap = cityEval.tiers[targetTier]
+    const targetMeta = ATLAS_TIER_META[targetTier]
+    const targetReq = targetSnap.totalRequiredUsd
+    const alreadyReached = safeCap >= targetReq
+
+    // 1. Direct-jump years: keep living at chosenTier (do NOT upgrade early) until hitting targetReq
+    let directJumpYears: number | null = null
+    if (alreadyReached) {
+      directJumpYears = 0
+    } else if (shortfallUsd > 0) {
+      // Passive compound from safeCap until hitting targetReq directly? Or unlock chosenTier first then live at chosenTier:
+      if (unlockCoreYears !== null) {
+        const afterCore = solveSingleStageYears(
+          chosenSnap.homePriceUsd,
+          chosenSnap.livingCapUsd,
+          0,
+          baseRealCagr,
+          extraRealCagr,
+          targetReq,
+          MAX_UPGRADE_HORIZON_YRS - unlockCoreYears
+        )
+        directJumpYears =
+          afterCore !== null && unlockCoreYears + afterCore <= MAX_UPGRADE_HORIZON_YRS
+            ? unlockCoreYears + afterCore
+            : null
+      }
+    } else {
+      directJumpYears = solveSingleStageYears(
+        chosenSnap.homePriceUsd,
+        chosenSnap.livingCapUsd,
+        autoExtraUsd,
+        baseRealCagr,
+        extraRealCagr,
+        targetReq,
+        MAX_UPGRADE_HORIZON_YRS
+      )
+    }
+
+    // 2. Step-up years: start from chosenTier (living at chosenTier until reaching the first unreached tier!),
+    // then re-bucket into each reached tier as we climb further.
+    let stepUpYears: number | null = null
+    if (alreadyReached) {
+      stepUpYears = 0
+    } else if (!stepBlocked) {
+      const stageSnap = cityEval.tiers[TIER_LADDER_ASC[stepCurTierIdx]]
+      const stageRates = getRealGrowthRates(
+        stageSnap.disasterKey,
+        paceMode,
+        stageSnap.usTax.extraAnnualTaxDrag
+      )
+      const stageHome = stageSnap.homePriceUsd
+      const stageBase = stageSnap.livingCapUsd
+      const stageExtra = Math.max(0, stepCurWealth - stageHome - stageBase)
+
+      const dt = solveSingleStageYears(
+        stageHome,
+        stageBase,
+        stageExtra,
+        stageRates.baseRealCagr,
+        stageRates.extraRealCagr,
+        targetReq,
+        MAX_UPGRADE_HORIZON_YRS - stepElapsed
+      )
+      if (dt === null || stepElapsed + dt > MAX_UPGRADE_HORIZON_YRS) {
+        stepBlocked = true
+        stepUpYears = null
+      } else {
+        stepElapsed += Math.max(0.1, dt)
+        stepCurTierIdx = tIdx
+        stepCurWealth = targetReq
+        stepUpYears = stepElapsed
+      }
+    }
+
+    milestones.push({
+      targetTier,
+      targetLabel: targetMeta.label,
+      targetShortLabel: targetMeta.shortLabel,
+      targetEmoji: targetMeta.emoji,
+      targetColor: targetMeta.color,
+      targetExtraPct: Math.round(targetSnap.extraRatio * 100),
+      targetRequiredUsd: targetReq,
+      alreadyReached,
+      stepUpYears,
+      directJumpYears,
+    })
+  }
+
+  const unreached = milestones.filter((m) => !m.alreadyReached)
+  return {
+    cityEval,
+    chosenTier,
+    chosenSnap,
+    coreRequiredUsd,
+    autoExtraUsd,
+    autoExtraRatio,
+    shortfallUsd,
+    unlockCoreYears,
+    effectiveBaseCagr: baseRealCagr,
+    effectiveExtraCagr: extraRealCagr,
+    milestones,
+    nextUpgrade1: unreached[0] || null,
+    nextUpgrade2: unreached[1] || null,
+    wealth10YrMult,
+  }
+}
+
 /**
  * Evaluate a user's exact retirement capital across all precomputed city matrices.
  */
@@ -392,8 +828,15 @@ export function evaluateCitiesForCapital(params: {
   capitalUsd: number
   disasterMode: DisasterRuleMode
   extraMode: ExtraInvestmentMode
+  paceMode?: CompoundingPaceMode
 }): { evaluations: CityAtlasEvaluation[]; summary: AtlasSummary } {
-  const { matrices, capitalUsd, disasterMode, extraMode } = params
+  const {
+    matrices,
+    capitalUsd,
+    disasterMode,
+    extraMode,
+    paceMode = 'conservative_2000',
+  } = params
   const refDisaster = resolveTierDisasterKey(disasterMode, '60')
   const refScheme = getScheme(refDisaster)
   const refExtra = resolveTierExtraRatio(extraMode, 0.25)
@@ -466,6 +909,13 @@ export function evaluateCitiesForCapital(params: {
       : 0
     const affordableMonthlyNetUsd = (grossAnnualAvail * (1 - taxRateApprox)) / 12
 
+    const { upgrade1, upgrade2, wealth10YrMult } = simulateCityUpgrades({
+      capitalUsd: safeCap,
+      tiers: m.tiers,
+      unlockedTier,
+      paceMode,
+    })
+
     const flavor = m.country.tierFlavor[displayTier]
     return {
       country: m.country,
@@ -483,6 +933,9 @@ export function evaluateCitiesForCapital(params: {
       affordableMonthlyNetUsd,
       tierBaselineMonthlyUsd: activeSnapshot.plan.monthlyUsd,
       activeSnapshot,
+      upgrade1,
+      upgrade2,
+      wealth10YrMult,
       flavorTagline: flavor.tagline,
       flavorSpeech: flavor.speech,
       artwork: m.city.tierImages[displayTier],

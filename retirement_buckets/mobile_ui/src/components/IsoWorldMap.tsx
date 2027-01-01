@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { formatMoney, type CurrencyMode } from '../data/worldConfig'
-import { ATLAS_TIER_META, type CityAtlasEvaluation } from '../data/isoCapitalEngine'
+import {
+  ATLAS_TIER_META,
+  formatUpgradeYears,
+  type CityAtlasEvaluation,
+} from '../data/isoCapitalEngine'
 
 interface IsoWorldMapProps {
   evaluations: CityAtlasEvaluation[]
@@ -322,11 +326,11 @@ export const IsoWorldMap: React.FC<IsoWorldMapProps> = ({
               </span>
             ))}
           </div>
-          <span className="text-slate-400 shrink-0">点城看详情</span>
+          <span className="text-amber-200/85 shrink-0 font-semibold">点城看升级年限</span>
         </div>
       </div>
 
-      {/* Selected Pin Quick Card */}
+      {/* Selected Pin Quick Card with Live +1 / +2 Upgrade Years */}
       {activeEv && (
         <button
           type="button"
@@ -337,10 +341,10 @@ export const IsoWorldMap: React.FC<IsoWorldMapProps> = ({
             <img
               src={activeEv.artwork}
               alt={activeEv.city.name}
-              className="w-10 h-10 rounded-xl object-cover border border-white/15 shrink-0"
+              className="w-11 h-11 rounded-xl object-cover border border-white/15 shrink-0"
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-[13px] font-black text-white">
                   {activeEv.country.flag} {activeEv.city.name}
                 </span>
@@ -354,8 +358,32 @@ export const IsoWorldMap: React.FC<IsoWorldMapProps> = ({
                   {activeEv.tierMeta.emoji} {activeEv.tierMeta.label} {activeEv.equivMultiple.toFixed(1)}×
                 </span>
               </div>
-              <div className="text-[10.5px] text-slate-300/80 truncate mt-0.5">
-                月可花 {formatMoney(activeEv.affordableMonthlyNetUsd, currency, false)} · {activeEv.flavorTagline}
+              <div className="text-[10.5px] font-bold num mt-0.5 flex items-center gap-1.5 flex-wrap">
+                {activeEv.unlockedTier === 'x7' ? (
+                  <span className="text-amber-200">
+                    🏆 已登顶大富豪 · 10年净资产 ×{activeEv.wealth10YrMult.toFixed(1)}
+                  </span>
+                ) : (
+                  <>
+                    {activeEv.upgrade1 && (
+                      <span style={{ color: activeEv.upgrade1.targetColor }}>
+                        🚀 {activeEv.upgrade1.isUnlockStep ? '复利' : '升一级 '}
+                        {formatUpgradeYears(activeEv.upgrade1.yearsFromNow)}→{activeEv.upgrade1.targetShortLabel}
+                      </span>
+                    )}
+                    {activeEv.upgrade2 && (
+                      <>
+                        <span className="text-slate-500">·</span>
+                        <span style={{ color: activeEv.upgrade2.targetColor }}>
+                          升两级 {formatUpgradeYears(activeEv.upgrade2.yearsFromNow)}→{activeEv.upgrade2.targetShortLabel}
+                        </span>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+              <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                月可花 {formatMoney(activeEv.affordableMonthlyNetUsd, currency, false)} · 升级均含下一档默认额外投资
               </div>
             </div>
           </div>
