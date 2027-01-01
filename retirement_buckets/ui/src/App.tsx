@@ -135,11 +135,23 @@ export default function App() {
   const [customLoading, setCustomLoading] = useState<boolean>(false)
   const [err, setErr] = useState<string | null>(null)
 
-  // Surplus Capital -> Pure-CAGR Growth Sleeve (living expenses stay strictly fixed at E0)
+  // Surplus Capital -> Pure-CAGR Growth Sleeve (default +25% extra capital aligned with 「退休护照 · 西雅图小康」!)
+  const [surplusPresetMult, setSurplusPresetMult] = useState<number | null>(1.25)
   const [actualCapitalUsd, setActualCapitalUsd] = useState<number | null>(null)
   const [surplusUncapped, setSurplusUncapped] = useState<boolean>(false)
   const [surplusData, setSurplusData] = useState<SurplusResult | null>(null)
   const [surplusLoading, setSurplusLoading] = useState<boolean>(false)
+
+  // Keep actualCapitalUsd automatically synced when a preset multiple (+25% / +50% / 2x) is active
+  useEffect(() => {
+    const minCap = activeScheme?.min_capital_usd
+    if (!minCap || surplusPresetMult === null) return
+    if (surplusPresetMult <= 1.001) {
+      setActualCapitalUsd(null)
+    } else {
+      setActualCapitalUsd(Math.round(minCap * surplusPresetMult))
+    }
+  }, [activeScheme?.min_capital_usd, surplusPresetMult])
 
   // Manual Two-Bucket Customizer state (synced from active scheme)
   const [customMode, setCustomMode] = useState<'two_bucket' | 'annual_rebal'>('two_bucket')
@@ -977,6 +989,93 @@ export default function App() {
             </div>
           </div>
 
+          {/* Top Extra-Capital / Surplus Pure-CAGR Control Strip (default +25%, moved to top!) */}
+          {activeScheme?.min_capital_usd && (
+            <div className="rounded-lg border border-indigo-200/90 bg-indigo-50/40 px-3 sm:px-3.5 py-2.5 text-xs space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-indigo-900">
+                    本金超过最低门槛？多余资金纯赚复利
+                    <HelpTip
+                      align="left"
+                      text="默认对齐「西雅图小康 +25% 额外投资」：生活费锁定不变，高于最低退休底线的每一块钱自动放进「多余资金纯复利桶」（零提取），专注滚大长期财富。"
+                    />
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                    {[
+                      { label: '刚好够用', mult: 1.0 },
+                      { label: '+25% (默认)', mult: 1.25 },
+                      { label: '+50%', mult: 1.5 },
+                      { label: '2倍底线', mult: 2.0 },
+                    ].map((btn) => {
+                      const targetUsd = Math.round(activeScheme.min_capital_usd! * btn.mult)
+                      const curUsd = Math.round(actualCapitalUsd ?? activeScheme.min_capital_usd!)
+                      const isSel =
+                        surplusPresetMult !== null
+                          ? Math.abs(surplusPresetMult - btn.mult) < 0.01
+                          : btn.mult === 1.0
+                          ? !hasSurplus
+                          : Math.abs(curUsd - targetUsd) < activeScheme.min_capital_usd! * 0.03
+                      return (
+                        <button
+                          key={btn.label}
+                          type="button"
+                          onClick={() => {
+                            setSurplusPresetMult(btn.mult)
+                            setActualCapitalUsd(btn.mult === 1.0 ? null : targetUsd)
+                          }}
+                          className={`px-2 py-0.5 rounded border font-medium transition-colors ${
+                            isSel
+                              ? 'bg-indigo-700 text-white border-indigo-700'
+                              : 'bg-surface text-ink border-indigo-200 hover:bg-indigo-100/60'
+                          }`}
+                        >
+                          {btn.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] text-muted">实际投入</span>
+                  <div className="relative">
+                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted text-[11px]">$</span>
+                    <input
+                      type="number"
+                      min={Math.round(activeScheme.min_capital_usd)}
+                      max={Math.round(activeScheme.min_capital_usd * 5)}
+                      step={50000}
+                      value={Math.round(
+                        Math.max(activeScheme.min_capital_usd, actualCapitalUsd ?? activeScheme.min_capital_usd)
+                      )}
+                      onChange={(e) => {
+                        const v = Number(e.target.value)
+                        if (!Number.isNaN(v)) {
+                          setSurplusPresetMult(null)
+                          setActualCapitalUsd(v <= activeScheme.min_capital_usd! ? null : v)
+                        }
+                      }}
+                      className="w-28 rounded-md border border-indigo-300 bg-surface pl-5 pr-2 py-1 text-xs num font-semibold text-ink"
+                    />
+                  </div>
+                  {hasSurplus && (
+                    <label className="inline-flex items-center gap-1 cursor-pointer text-[11px] text-indigo-900">
+                      <input
+                        type="checkbox"
+                        checked={surplusUncapped}
+                        onChange={(e) => setSurplusUncapped(e.target.checked)}
+                        className="rounded text-indigo-700"
+                      />
+                      <span>桶3不限单只占比</span>
+                    </label>
+                  )}
+                </div>
+              </div>
+              {surplusLoading && <div className="text-[11px] text-indigo-700">正在测算多余资金复利路径...</div>}
+            </div>
+          )}
+
           {/* Quiet 1-line Summary of Active Rules (when Advanced Drawer is collapsed) */}
           {!showAdvancedConfig && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 text-[11px] text-muted">
@@ -1683,112 +1782,33 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Compact Surplus Capital Bar */}
-                <div className="rounded-lg border border-indigo-200/80 bg-indigo-50/30 px-3 sm:px-3.5 py-2.5 text-xs space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-indigo-900">
-                        本金超过最低门槛？多余资金纯赚复利
-                        <HelpTip
-                          align="left"
-                          text="如果您的实际本金高于退休最低门槛，生活费依然锁定不变，多出的每一块钱都会自动放进「多余资金纯复利桶」（零提取），专注滚大长期财富。"
-                        />
+                {/* Merged Surplus Summary Strip (controls live at top Step 1!) */}
+                {hasSurplus && surplusData && (
+                  <div className="rounded-lg border border-indigo-200/80 bg-indigo-50/30 px-3 sm:px-3.5 py-2.5 text-[11px] space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-indigo-950 num">
+                      <span>
+                        27 年期末总真实财富：{fmtUsdM(surplusData.base_2000_end_real_usd)} →{' '}
+                        <strong className="text-indigo-700 text-xs">
+                          {fmtUsdM(surplusData.blended_2000_end_real_usd)}
+                        </strong>
+                        （扣除 27 年生活费后综合真实年化 {fmtPct(surplusData.base_2000_real_cagr, 1)} →{' '}
+                        <strong>{fmtPct(surplusData.blended_2000_real_cagr, 1)}</strong>）
                       </span>
-                      <div className="flex flex-wrap items-center gap-1 text-[11px]">
-                        {[
-                          { label: '刚好够用', mult: 1.0 },
-                          { label: '+25%', mult: 1.25 },
-                          { label: '+50%', mult: 1.5 },
-                          { label: '2倍底线', mult: 2.0 },
-                        ].map((btn) => {
-                          const targetUsd = Math.round(activeScheme.min_capital_usd! * btn.mult)
-                          const curUsd = Math.round(actualCapitalUsd ?? activeScheme.min_capital_usd!)
-                          const isSel =
-                            btn.mult === 1.0
-                              ? !hasSurplus
-                              : Math.abs(curUsd - targetUsd) < activeScheme.min_capital_usd! * 0.03
-                          return (
-                            <button
-                              key={btn.label}
-                              type="button"
-                              onClick={() => setActualCapitalUsd(btn.mult === 1.0 ? null : targetUsd)}
-                              className={`px-2 py-0.5 rounded border font-medium transition-colors ${
-                                isSel
-                                  ? 'bg-indigo-700 text-white border-indigo-700'
-                                  : 'bg-surface text-ink border-indigo-200 hover:bg-indigo-100/60'
-                              }`}
-                            >
-                              {btn.label}
-                            </button>
-                          )
-                        })}
-                      </div>
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] text-muted">实际投入</span>
-                      <div className="relative">
-                        <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted text-[11px]">$</span>
-                        <input
-                          type="number"
-                          min={Math.round(activeScheme.min_capital_usd)}
-                          max={Math.round(activeScheme.min_capital_usd * 5)}
-                          step={50000}
-                          value={Math.round(
-                            Math.max(activeScheme.min_capital_usd, actualCapitalUsd ?? activeScheme.min_capital_usd)
-                          )}
-                          onChange={(e) => {
-                            const v = Number(e.target.value)
-                            if (!Number.isNaN(v)) {
-                              setActualCapitalUsd(v <= activeScheme.min_capital_usd! ? null : v)
-                            }
-                          }}
-                          className="w-28 rounded-md border border-indigo-300 bg-surface pl-5 pr-2 py-1 text-xs num font-semibold text-ink"
-                        />
-                      </div>
-                      {hasSurplus && (
-                        <label className="inline-flex items-center gap-1 cursor-pointer text-[11px] text-indigo-900">
-                          <input
-                            type="checkbox"
-                            checked={surplusUncapped}
-                            onChange={(e) => setSurplusUncapped(e.target.checked)}
-                            className="rounded text-indigo-700"
-                          />
-                          <span>桶3不限单只占比</span>
-                        </label>
-                      )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-indigo-900">合并下单总仓位：</span>
+                      {surplusData.merged_allocation.map((row) => (
+                        <span
+                          key={`m-${row.ticker}`}
+                          className="px-2 py-0.5 rounded bg-surface border border-indigo-200/80 text-ink num"
+                          title={`保底组合 ${fmtUsd(row.base_usd)} + 多余复利桶 ${fmtUsd(row.surplus_usd)}`}
+                        >
+                          <strong>{row.ticker}</strong> {fmtPct(row.total_weight, 1)} ({fmtUsdM(row.total_usd)})
+                        </span>
+                      ))}
                     </div>
                   </div>
-
-                  {surplusLoading && <div className="text-[11px] text-indigo-700">正在测算多余资金复利路径...</div>}
-
-                  {hasSurplus && surplusData && (
-                    <div className="pt-2 border-t border-indigo-200/70 space-y-1.5 text-[11px]">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-indigo-950 num">
-                        <span>
-                          27 年期末总真实财富：{fmtUsdM(surplusData.base_2000_end_real_usd)} →{' '}
-                          <strong className="text-indigo-700 text-xs">
-                            {fmtUsdM(surplusData.blended_2000_end_real_usd)}
-                          </strong>
-                          （扣除 27 年生活费后综合真实年化 {fmtPct(surplusData.base_2000_real_cagr, 1)} →{' '}
-                          <strong>{fmtPct(surplusData.blended_2000_real_cagr, 1)}</strong>）
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold text-indigo-900">合并下单总仓位：</span>
-                        {surplusData.merged_allocation.map((row) => (
-                          <span
-                            key={`m-${row.ticker}`}
-                            className="px-2 py-0.5 rounded bg-surface border border-indigo-200/80 text-ink num"
-                            title={`保底组合 ${fmtUsd(row.base_usd)} + 多余复利桶 ${fmtUsd(row.surplus_usd)}`}
-                          >
-                            <strong>{row.ticker}</strong> {fmtPct(row.total_weight, 1)} ({fmtUsdM(row.total_usd)})
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
             )}
 

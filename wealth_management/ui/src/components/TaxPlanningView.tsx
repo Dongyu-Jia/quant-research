@@ -29,7 +29,7 @@ import {
   evaluateAcaForMagi,
   HOUSEHOLD_PRESETS,
   normalizeHoldingBuckets,
-  RETIREMENT_V9_WEIGHTS,
+  RETIREMENT_V9_PLUS25_WEIGHTS,
   STATE_ORDER,
   US_STATE_PROFILES,
   type HoldingItem,
@@ -68,7 +68,7 @@ function fmtPct(v: number, digits = 1): string {
   return `${(v * 100).toFixed(digits)}%`
 }
 
-const DEFAULT_CAPITAL_USD = 2_450_000
+const DEFAULT_CAPITAL_USD = 3_050_000
 const DEFAULT_NET_LIVING_USD = 149_436
 const DEFAULT_401K_USD = 600_000
 const DEFAULT_ROTH_USD = 300_000
@@ -89,14 +89,14 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
 
   const [holdings, setHoldings] = useState<HoldingItem[]>(() =>
     allocatePortfolioByAccountBudgets(
-      buildPortfolioFromWeights(RETIREMENT_V9_WEIGHTS, DEFAULT_CAPITAL_USD, false),
+      buildPortfolioFromWeights(RETIREMENT_V9_PLUS25_WEIGHTS, DEFAULT_CAPITAL_USD, false),
       DEFAULT_401K_USD,
       DEFAULT_ROTH_USD
     )
   )
 
   const [syncNotice, setSyncNotice] = useState<string>(
-    '默认对齐「西雅图小康」基准（$149,436/年 · $2.45M），已按您的 401(k) 与 Roth 余额自动给出最优税位摆放'
+    '默认对齐「西雅图小康 +25% 额外成长仓」（$149,436/年 · $3.05M），已按您的 401(k) 与 Roth 余额自动给出最优税位摆放'
   )
 
   const [syncedRetirement, setSyncedRetirement] = useState<SyncedRetirementPayload | null>(() => {
@@ -192,7 +192,7 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
     setBudgetRothUsd(nextRoth)
 
     if (totalCapitalUsd <= 0) {
-      const base = buildPortfolioFromWeights(RETIREMENT_V9_WEIGHTS, cleanNext, false)
+      const base = buildPortfolioFromWeights(RETIREMENT_V9_PLUS25_WEIGHTS, cleanNext, false)
       setHoldings(allocatePortfolioByAccountBudgets(base, next401k, nextRoth))
       return
     }
@@ -324,11 +324,11 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
     if (latest && Object.keys(latest.weights || {}).length > 0) {
       applyRetirementPayload(latest)
     } else {
-      const base = buildPortfolioFromWeights(RETIREMENT_V9_WEIGHTS, DEFAULT_CAPITAL_USD, false)
+      const base = buildPortfolioFromWeights(RETIREMENT_V9_PLUS25_WEIGHTS, DEFAULT_CAPITAL_USD, false)
       setHoldings(allocatePortfolioByAccountBudgets(base, budget401kUsd, budgetRothUsd))
       setTargetNetLivingUsd(DEFAULT_NET_LIVING_USD)
       setAutoLocationMode(true)
-      setSyncNotice('✅ 已载入「退休永续 · 默认推荐仓位」（$2.60M）并自动完成 401(k)/Roth 最优摆放')
+      setSyncNotice('✅ 已载入「西雅图小康 +25% 额外成长仓」（$3.05M）并自动完成 401(k)/Roth 最优摆放')
     }
   }
 
