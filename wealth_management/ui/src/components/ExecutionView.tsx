@@ -283,16 +283,16 @@ export const ExecutionView: React.FC<Props> = ({ optData, onEnsureOptimized }) =
 
           {broker === 'ibkr' && (
             <>
-              <div>
+              <div className="w-full sm:w-auto">
                 <label className="block text-muted mb-1">IB Host（Docker内网填 ib-gateway）</label>
                 <input
                   type="text"
                   value={ibkrHost}
                   onChange={(e) => setIbkrHost(e.target.value)}
-                  className="w-44 num rounded border border-slate-300 px-2.5 py-1.5"
+                  className="w-full sm:w-44 num rounded border border-slate-300 px-2.5 py-1.5"
                 />
               </div>
-              <div>
+              <div className="w-full sm:w-auto">
                 <label className="block text-muted mb-1">端口 (4002 Paper / 4001 Live)</label>
                 <select
                   value={ibkrPort}
@@ -300,7 +300,7 @@ export const ExecutionView: React.FC<Props> = ({ optData, onEnsureOptimized }) =
                     setIbkrPort(Number(e.target.value))
                     setConfirmLive(false)
                   }}
-                  className="rounded border border-slate-300 bg-surface px-2.5 py-1.5 num"
+                  className="w-full sm:w-auto max-w-full rounded border border-slate-300 bg-surface px-2.5 py-1.5 num"
                 >
                   <option value={4002}>4002 (IB Gateway Paper)</option>
                   <option value={7497}>7497 (TWS Paper)</option>
@@ -332,24 +332,24 @@ export const ExecutionView: React.FC<Props> = ({ optData, onEnsureOptimized }) =
 
           {broker === 'alpaca' && (
             <>
-              <div>
+              <div className="w-full sm:w-auto">
                 <label className="block text-muted mb-1">Alpaca API Key (留空读 .env)</label>
                 <input
                   type="password"
                   value={alpacaKey}
                   onChange={(e) => setAlpacaKey(e.target.value)}
                   placeholder="PK..."
-                  className="w-44 num rounded border border-slate-300 px-2.5 py-1.5"
+                  className="w-full sm:w-44 num rounded border border-slate-300 px-2.5 py-1.5"
                 />
               </div>
-              <div>
+              <div className="w-full sm:w-auto">
                 <label className="block text-muted mb-1">Alpaca Secret</label>
                 <input
                   type="password"
                   value={alpacaSecret}
                   onChange={(e) => setAlpacaSecret(e.target.value)}
                   placeholder="••••••••"
-                  className="w-44 num rounded border border-slate-300 px-2.5 py-1.5"
+                  className="w-full sm:w-44 num rounded border border-slate-300 px-2.5 py-1.5"
                 />
               </div>
               <label className="inline-flex items-center gap-1.5 pb-1.5 cursor-pointer select-none">
@@ -388,13 +388,13 @@ export const ExecutionView: React.FC<Props> = ({ optData, onEnsureOptimized }) =
         </div>
 
         {/* Execution Parameters */}
-        <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-100 text-xs">
-          <div className="flex items-center gap-1.5">
-            <span className="text-muted">订单类型：</span>
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4 pt-2 border-t border-slate-100 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+            <span className="text-muted shrink-0">订单类型：</span>
             <select
               value={orderType}
               onChange={(e) => setOrderType(e.target.value)}
-              className="rounded border border-slate-300 bg-surface px-2 py-1"
+              className="max-w-full min-w-0 rounded border border-slate-300 bg-surface px-2 py-1"
             >
               <option value="LIMIT">LIMIT 限价单 (推荐，防扫盘)</option>
               <option value="MIDPRICE">MIDPRICE 中间价 (IBKR 省点差)</option>

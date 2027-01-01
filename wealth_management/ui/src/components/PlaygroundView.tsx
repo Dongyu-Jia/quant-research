@@ -1067,16 +1067,16 @@ export const PlaygroundView: React.FC<Props> = ({ universeTickers }) => {
               e.preventDefault()
               handleSelectTicker(tickerInput)
             }}
-            className="flex items-center gap-1.5"
+            className="flex items-center gap-1.5 w-full sm:w-auto"
           >
-            <div className="relative">
+            <div className="relative flex-1 sm:flex-none min-w-0">
               <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={tickerInput}
                 onChange={(e) => setTickerInput(e.target.value.toUpperCase())}
                 placeholder="输入代码如 QQQ / NVDA"
-                className="w-40 pl-8 pr-2.5 py-1.5 text-xs font-semibold num rounded-md border border-slate-300 bg-surface focus:outline-none focus:border-violet-600"
+                className="w-full sm:w-40 pl-8 pr-2.5 py-1.5 text-xs font-semibold num rounded-md border border-slate-300 bg-surface focus:outline-none focus:border-violet-600"
               />
             </div>
             <button
@@ -1156,8 +1156,8 @@ export const PlaygroundView: React.FC<Props> = ({ universeTickers }) => {
             </select>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-muted">波动率上下檐：</span>
+          <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+            <span className="text-muted shrink-0">波动率上下檐：</span>
             <select
               value={bandMethod}
               onChange={(e) => setBandMethod(e.target.value as any)}
@@ -1788,8 +1788,8 @@ export const PlaygroundView: React.FC<Props> = ({ universeTickers }) => {
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <span className="text-muted">统计口径：</span>
+            <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+              <span className="text-muted shrink-0">统计口径：</span>
               <select
                 value={evDedup}
                 onChange={(e) => setEvDedup(e.target.value as 'cross' | 'all_days')}

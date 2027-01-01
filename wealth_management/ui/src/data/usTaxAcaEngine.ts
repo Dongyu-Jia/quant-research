@@ -15,7 +15,7 @@
  * - Exact Cliff Headroom & "Extra Stock You Can Sell Before Hitting the Cliff" calculator!
  */
 
-export type AccountShell = 'taxable' | 'sheltered'
+export type AccountShell = 'taxable' | 'trad401k' | 'roth' | 'mixed'
 
 export type HouseholdPreset = '1_single' | '2_couple' | '3_family' | '4_family'
 
@@ -35,7 +35,10 @@ export interface HoldingItem {
   ticker: string
   name: string
   short: string
-  amountUsd: number
+  amountUsd: number // total = taxableUsd + trad401kUsd + rothUsd
+  taxableUsd: number // ordinary taxable brokerage dollars
+  trad401kUsd: number // Traditional 401(k) / Traditional IRA pre-tax dollars
+  rothUsd: number // Roth IRA / Roth 401(k) tax-free dollars
   shell: AccountShell
   yieldPct: number // annual cash yield (e.g. 0.085 = 8.5%)
   ordShare: number // non-qualified ordinary dividend share
@@ -46,6 +49,37 @@ export interface HoldingItem {
   sellPriority: 'steady' | 'growth' // steady assets sold first to bridge living gap
   taxTag: string
   color: string
+}
+
+export function deriveAccountShell(taxableUsd: number, trad401kUsd: number, rothUsd: number): AccountShell {
+  const t = Math.max(0, taxableUsd)
+  const k = Math.max(0, trad401kUsd)
+  const r = Math.max(0, rothUsd)
+  const activeCount = (t > 1 ? 1 : 0) + (k > 1 ? 1 : 0) + (r > 1 ? 1 : 0)
+  if (activeCount > 1) return 'mixed'
+  if (k > 1) return 'trad401k'
+  if (r > 1) return 'roth'
+  return 'taxable'
+}
+
+export function normalizeHoldingBuckets(
+  h: HoldingItem,
+  nextTaxable: number,
+  next401k: number,
+  nextRoth: number
+): HoldingItem {
+  const taxableUsd = Math.max(0, Math.round(nextTaxable))
+  const trad401kUsd = Math.max(0, Math.round(next401k))
+  const rothUsd = Math.max(0, Math.round(nextRoth))
+  const amountUsd = taxableUsd + trad401kUsd + rothUsd
+  return {
+    ...h,
+    amountUsd,
+    taxableUsd,
+    trad401kUsd,
+    rothUsd,
+    shell: deriveAccountShell(taxableUsd, trad401kUsd, rothUsd),
+  }
 }
 
 export interface TaxCatalogMeta {
@@ -356,17 +390,24 @@ export const ASSET_TAX_CATALOG: Record<string, TaxCatalogMeta> = {
 export function buildHoldingFromTicker(
   ticker: string,
   amountUsd: number,
-  shell: AccountShell = 'taxable'
+  shell: Exclude<AccountShell, 'mixed'> = 'taxable'
 ): HoldingItem {
+  const amt = Math.max(0, Math.round(amountUsd))
+  const taxableUsd = shell === 'taxable' ? amt : 0
+  const trad401kUsd = shell === 'trad401k' ? amt : 0
+  const rothUsd = shell === 'roth' ? amt : 0
   const known = ASSET_TAX_CATALOG[ticker]
   if (known) {
-    return { ...known, amountUsd: Math.max(0, Math.round(amountUsd)), shell }
+    return { ...known, amountUsd: amt, taxableUsd, trad401kUsd, rothUsd, shell }
   }
   return {
     ticker,
     name: `${ticker} 股票 / ETF`,
     short: ticker,
-    amountUsd: Math.max(0, Math.round(amountUsd)),
+    amountUsd: amt,
+    taxableUsd,
+    trad401kUsd,
+    rothUsd,
     shell,
     yieldPct: 0.015,
     ordShare: 0,
@@ -419,15 +460,89 @@ export function buildPortfolioFromWeights(
   const sumW = entries.reduce((acc, [, w]) => acc + w, 0) || 1
   return entries.map(([tk, w]) => {
     const meta = ASSET_TAX_CATALOG[tk]
-    const shouldShelter =
+    const should401k =
       shelterHighYield &&
       Boolean(meta && (meta.ordShare >= 0.3 || meta.treasuryShare >= 0.5 || meta.yieldPct >= 0.04))
     return buildHoldingFromTicker(
       tk,
       (w / sumW) * totalCapitalUsd,
-      shouldShelter ? 'sheltered' : 'taxable'
+      should401k ? 'trad401k' : 'taxable'
     )
   })
+}
+
+/**
+ * Optimal US Tax-Location Auto-Allocator given explicit Traditional 401(k)/IRA and Roth dollar budgets.
+ * - Priority for Traditional 401(k)/IRA: highest tax-drag ordinary dividends & Treasury/bond interest
+ *   (BDC_TOP, ARCC, MAIN, CSWC, QQQI, SGOV, TLT, IEF, MLPX...) so annual ordinary-rate tax drag is shielded!
+ * - Priority for Roth IRA/401(k): highest long-term compounding growth (QLD, QQQ, XLG, SPY, BRK-B)
+ *   or remaining high-yield assets so compounding & future retirement withdrawals are 0% tax & $0 MAGI forever!
+ * - Remainder stays in Taxable Brokerage (low/zero-dividend flexible sellable assets & qualified dividends).
+ */
+export function allocatePortfolioByAccountBudgets(
+  holdings: HoldingItem[],
+  trad401kBudgetUsd: number,
+  rothBudgetUsd: number
+): HoldingItem[] {
+  const total = holdings.reduce((s, h) => s + Math.max(0, h.amountUsd), 0)
+  const cap401k = Math.max(0, Math.min(total, Math.round(trad401kBudgetUsd)))
+  const capRoth = Math.max(0, Math.min(total - cap401k, Math.round(rothBudgetUsd)))
+
+  // Initialize every holding as 100% taxable
+  const alloc = holdings.map((h) => ({
+    h,
+    taxable: Math.max(0, Math.round(h.amountUsd)),
+    k401: 0,
+    roth: 0,
+  }))
+
+  // 1) Fill Traditional 401(k)/IRA with highest ordinary/tax-drag yield first
+  const taxDragScore = (h: HoldingItem) =>
+    h.yieldPct * (h.ordShare * 3.0 + h.treasuryShare * 2.0 + h.qualShare * 0.9 + h.rocShare * 0.3) +
+    (h.isCollectible ? 0.015 : 0)
+
+  let rem401k = cap401k
+  const order401k = [...alloc].sort((a, b) => taxDragScore(b.h) - taxDragScore(a.h))
+  for (const item of order401k) {
+    if (rem401k <= 0) break
+    const take = Math.min(item.taxable, rem401k)
+    item.k401 += take
+    item.taxable -= take
+    rem401k -= take
+  }
+
+  // 2) Fill Roth with highest growth / remaining yield assets
+  const rothScore = (h: HoldingItem) => {
+    const growthBonus =
+      h.ticker === 'QLD'
+        ? 10
+        : h.ticker === 'QQQ'
+        ? 9
+        : h.ticker === 'XLG'
+        ? 8
+        : h.ticker === 'SPY'
+        ? 7
+        : h.ticker === 'BRK-B'
+        ? 6
+        : h.sellPriority === 'growth'
+        ? 5
+        : 0
+    return growthBonus + h.yieldPct * 25
+  }
+
+  let remRoth = capRoth
+  const orderRoth = [...alloc].sort((a, b) => rothScore(b.h) - rothScore(a.h))
+  for (const item of orderRoth) {
+    if (remRoth <= 0) break
+    const take = Math.min(item.taxable, remRoth)
+    item.roth += take
+    item.taxable -= take
+    remRoth -= take
+  }
+
+  return alloc.map((item) =>
+    normalizeHoldingBuckets(item.h, item.taxable, item.k401, item.roth)
+  )
 }
 
 export interface HouseholdConfig {
@@ -984,9 +1099,15 @@ export interface HoldingIncomeRow {
   short: string
   shell: AccountShell
   amountUsd: number
+  taxableUsd: number
+  trad401kUsd: number
+  rothUsd: number
   weightPct: number
   yieldPct: number
   annualCashDivUsd: number
+  taxableCashDivUsd: number
+  trad401kCashDivUsd: number
+  rothCashDivUsd: number
   ordDivUsd: number
   treasuryIntUsd: number
   qualDivUsd: number
@@ -1002,23 +1123,32 @@ export interface TaxPlanResult {
   household: HouseholdConfig
   totalCapitalUsd: number
   taxableCapitalUsd: number
+  trad401kCapitalUsd: number
+  rothCapitalUsd: number
   shelteredCapitalUsd: number
   targetNetLivingUsd: number
   grossCashNeededUsd: number
   // Dividends & Interest
   totalTaxableCashDivUsd: number
+  trad401kCashDivUsd: number
+  rothCashDivUsd: number
   shelteredCashDivUsd: number
   ordinaryDivUsd: number
   treasuryIntUsd: number
   qualifiedDivUsd: number
   rocDeferredUsd: number
-  // Share Sales to bridge gap
+  // 401(k) & Roth Annual Withdrawals / Conversion
+  trad401kDrawUsd: number // effective withdrawal or Roth conversion from Traditional 401k/IRA
+  trad401kIsConversion: boolean // true = Roth Conversion Ladder (does NOT pay living cash); false = spent on living
+  rothDrawUsd: number // effective tax-free & 0-MAGI withdrawal from Roth to pay living
+  // Share Sales to bridge remaining gap
   requiredSellProceedsUsd: number
   sellBasisReturnUsd: number
   sellRealizedGainUsd: number
   sellStandardLtcgUsd: number
   sellCollectibleGainUsd: number
   divSurplusAfterLivingUsd: number
+  taxableSellExceedsBalance: boolean
   // Deductions & AGI
   hsaDeductionUsd: number
   agiUsd: number
@@ -1050,6 +1180,9 @@ export function computeFullUsTaxPlan(params: {
   adultAge: number
   useHsaDeduction: boolean
   extraSellOverrideUsd?: number // optional manual "what-if" extra stock sale stress test!
+  trad401kDrawUsd?: number // optional annual Traditional 401k/IRA draw or Roth conversion
+  trad401kIsConversion?: boolean // if true, counts as tax/MAGI but does not reduce living cash gap
+  rothDrawUsd?: number // optional annual tax-free Roth withdrawal to pay living (0 tax, 0 MAGI!)
 }): TaxPlanResult {
   const {
     holdings,
@@ -1060,6 +1193,9 @@ export function computeFullUsTaxPlan(params: {
     adultAge,
     useHsaDeduction,
     extraSellOverrideUsd = 0,
+    trad401kDrawUsd = 0,
+    trad401kIsConversion = false,
+    rothDrawUsd = 0,
   } = params
 
   const household = HOUSEHOLD_PRESETS[householdPreset]
@@ -1067,43 +1203,60 @@ export function computeFullUsTaxPlan(params: {
   const filing = household.filingStatus
 
   const totalCapitalUsd = holdings.reduce((acc, h) => acc + Math.max(0, h.amountUsd), 0)
-  const taxableHoldings = holdings.filter((h) => h.shell === 'taxable' && h.amountUsd > 0)
-  const taxableCapitalUsd = taxableHoldings.reduce((acc, h) => acc + h.amountUsd, 0)
-  const shelteredCapitalUsd = Math.max(0, totalCapitalUsd - taxableCapitalUsd)
+  const taxableCapitalUsd = holdings.reduce((acc, h) => acc + Math.max(0, h.taxableUsd), 0)
+  const trad401kCapitalUsd = holdings.reduce((acc, h) => acc + Math.max(0, h.trad401kUsd), 0)
+  const rothCapitalUsd = holdings.reduce((acc, h) => acc + Math.max(0, h.rothUsd), 0)
+  const shelteredCapitalUsd = trad401kCapitalUsd + rothCapitalUsd
 
-  // Compute annual dividends & interest across Taxable vs Tax-Sheltered shells
+  // Cap draws at actual balances in 401(k) and Roth
+  const effectiveTrad401kDrawUsd = Math.max(0, Math.min(trad401kCapitalUsd, trad401kDrawUsd))
+  const effectiveRothDrawUsd = Math.max(0, Math.min(rothCapitalUsd, rothDrawUsd))
+
+  // Compute annual dividends & interest across Taxable, Traditional 401(k), and Roth
   let ordinaryDivUsd = 0
   let treasuryIntUsd = 0
   let qualifiedDivUsd = 0
   let rocDeferredUsd = 0
-  let shelteredCashDivUsd = 0
+  let trad401kCashDivUsd = 0
+  let rothCashDivUsd = 0
 
   for (const h of holdings) {
-    const amt = Math.max(0, h.amountUsd)
-    const cashDiv = amt * h.yieldPct
-    if (h.shell === 'sheltered') {
-      shelteredCashDivUsd += cashDiv
-    } else {
-      ordinaryDivUsd += cashDiv * h.ordShare
-      treasuryIntUsd += cashDiv * h.treasuryShare
-      qualifiedDivUsd += cashDiv * h.qualShare
-      rocDeferredUsd += cashDiv * h.rocShare
-    }
+    const taxAmt = Math.max(0, h.taxableUsd)
+    const k401Amt = Math.max(0, h.trad401kUsd)
+    const rothAmt = Math.max(0, h.rothUsd)
+
+    const taxDiv = taxAmt * h.yieldPct
+    ordinaryDivUsd += taxDiv * h.ordShare
+    treasuryIntUsd += taxDiv * h.treasuryShare
+    qualifiedDivUsd += taxDiv * h.qualShare
+    rocDeferredUsd += taxDiv * h.rocShare
+
+    trad401kCashDivUsd += k401Amt * h.yieldPct
+    rothCashDivUsd += rothAmt * h.yieldPct
   }
   const totalTaxableCashDivUsd = ordinaryDivUsd + treasuryIntUsd + qualifiedDivUsd + rocDeferredUsd
+  const shelteredCashDivUsd = trad401kCashDivUsd + rothCashDivUsd
 
   // Sell pool composition: steady taxable holdings first, falling back to all taxable holdings
+  const taxableHoldings = holdings.filter((h) => h.taxableUsd > 0)
   const steadyTaxable = taxableHoldings.filter((h) => h.sellPriority === 'steady')
   const sellPool = steadyTaxable.length > 0 ? steadyTaxable : taxableHoldings
-  const sellPoolTotal = sellPool.reduce((acc, h) => acc + h.amountUsd, 0) || 1
+  const sellPoolTotal = sellPool.reduce((acc, h) => acc + h.taxableUsd, 0) || 1
   const gldInSellPool = sellPool
     .filter((h) => h.isCollectible)
-    .reduce((acc, h) => acc + h.amountUsd, 0)
+    .reduce((acc, h) => acc + h.taxableUsd, 0)
   const collectibleShareOfSales = sellPoolTotal > 0 ? gldInSellPool / sellPoolTotal : 0
 
   const hsaDeductionUsd = useHsaDeduction ? (household.size >= 2 ? 8_750 : 4_400) : 0
   const fedStdDed = filing === 'mfj' ? 30_000 : 15_000
   const niitThr = filing === 'mfj' ? 250_000 : 200_000
+
+  // Cash available BEFORE selling taxable shares:
+  // Taxable dividends + Roth tax-free draw + (401k draw if spent on living, NOT if Roth conversion)
+  const nonSellLivingCashUsd =
+    totalTaxableCashDivUsd +
+    effectiveRothDrawUsd +
+    (trad401kIsConversion ? 0 : effectiveTrad401kDrawUsd)
 
   // Fixed-point loop solving exact totalTax -> requiredSellProceeds -> realizedGain -> totalTax
   let grossNeeded = targetNetLivingUsd
@@ -1122,14 +1275,14 @@ export function computeFullUsTaxPlan(params: {
   let agiUsd = 0
 
   for (let i = 0; i < 20; i++) {
-    const gapSell = Math.max(0, grossNeeded - totalTaxableCashDivUsd)
+    const gapSell = Math.max(0, grossNeeded - nonSellLivingCashUsd)
     requiredSellProceedsUsd = gapSell + Math.max(0, extraSellOverrideUsd)
     sellRealizedGainUsd = requiredSellProceedsUsd * sellGainRatio
     sellCollectibleGainUsd = sellRealizedGainUsd * collectibleShareOfSales
     sellStandardLtcgUsd = sellRealizedGainUsd - sellCollectibleGainUsd
 
-    // Above-the-line HSA deduction reduces ordinary income first, then gains
-    const rawOrdTotal = ordinaryDivUsd + treasuryIntUsd
+    // Above-the-line HSA deduction reduces ordinary income first (incl. 401k withdrawal/conversion), then gains
+    const rawOrdTotal = ordinaryDivUsd + treasuryIntUsd + effectiveTrad401kDrawUsd
     const ordAfterHsa = Math.max(0, rawOrdTotal - hsaDeductionUsd)
     const remHsa1 = Math.max(0, hsaDeductionUsd - rawOrdTotal)
     const goldAfterHsa = Math.max(0, sellCollectibleGainUsd - remHsa1)
@@ -1153,8 +1306,11 @@ export function computeFullUsTaxPlan(params: {
       calcProgressiveTax(stackBase + taxablePref, FED_LTCG[filing]) -
       calcProgressiveTax(stackBase, FED_LTCG[filing])
 
-    // 3.8% NIIT on MAGI above threshold
-    niitTaxUsd = Math.max(0, agiUsd - niitThr) * 0.038
+    // Exact Form 8960 3.8% NIIT: 3.8% of LESSER of (Net Investment Income, MAGI - threshold)
+    // Note: Traditional 401(k)/IRA withdrawals are EXEMPT from NII (IRC §1411(c)(5)), though they still count toward MAGI!
+    const netInvestmentIncomeUsd =
+      ordinaryDivUsd + treasuryIntUsd + qualifiedDivUsd + sellRealizedGainUsd
+    niitTaxUsd = Math.min(netInvestmentIncomeUsd, Math.max(0, agiUsd - niitThr)) * 0.038
 
     // 2027 Federal Child Tax Credit ($2,300/child, phaseout $50 per $1,000 over $400k MFJ / $200k Single)
     const rawFedBeforeCtc = federalOrdTaxUsd + federalCollectibleTaxUsd + federalPrefTaxUsd
@@ -1171,7 +1327,6 @@ export function computeFullUsTaxPlan(params: {
     if (stateId === 'CA') {
       const caDed = filing === 'mfj' ? 11_080 : 5_540
       const caRaw = calcProgressiveTax(Math.max(0, stateAgi - caDed), CA_BRACKETS[filing])
-      // CA Dependent Exemption Credit ~$491/child (phased out at high AGI)
       const caDepCredit = stateAgi < 490_000 ? household.children * 491 : 0
       stTax = Math.max(0, caRaw - caDepCredit)
     } else if (stateId === 'NY_NYC') {
@@ -1181,20 +1336,22 @@ export function computeFullUsTaxPlan(params: {
         calcProgressiveTax(nyTaxable, NY_STATE_BRACKETS[filing]) +
         calcProgressiveTax(nyTaxable, NYC_LOCAL_BRACKETS[filing])
     } else if (stateId === 'WA') {
-      // WA 0% income tax on all dividends; 7% excise tax ONLY on annual realized LTCG > $270,000
+      // WA 0% income tax on dividends AND 401(k) distributions; 7% excise ONLY on realized LTCG > $270,000
       stTax = Math.max(0, sellRealizedGainUsd - 270_000) * 0.07
     } else if (stateId === 'AZ') {
       const azDed = filing === 'mfj' ? 30_000 : 15_000
       stTax = Math.max(0, stateAgi - azDed) * 0.025
     } else if (stateId === 'IL') {
+      // Illinois EXEMPTs 100% of 401(k)/IRA retirement distributions from its 4.95% state income tax!
+      const ilStateAgi = Math.max(0, stateAgi - effectiveTrad401kDrawUsd)
       const ilEx = household.size * 2_775
-      stTax = Math.max(0, stateAgi - ilEx) * 0.0495
+      stTax = Math.max(0, ilStateAgi - ilEx) * 0.0495
     } else if (stateId === 'GA') {
       const gaDed = (filing === 'mfj' ? 24_000 : 12_000) + household.children * 4_000
       stTax = Math.max(0, stateAgi - gaDed) * 0.0519
     } else if (stateId === 'HI') {
       const hiDed = filing === 'mfj' ? 8_800 : 4_400
-      const hiOrdNonTreas = Math.max(0, ordinaryDivUsd + qualifiedDivUsd - hsaDeductionUsd)
+      const hiOrdNonTreas = Math.max(0, ordinaryDivUsd + qualifiedDivUsd + effectiveTrad401kDrawUsd - hsaDeductionUsd)
       const hiOrdBase = Math.max(0, hiOrdNonTreas - hiDed)
       const hiRemDed = Math.max(0, hiDed - hiOrdNonTreas)
       const hiLtcgTaxable = Math.max(0, sellRealizedGainUsd - hiRemDed)
@@ -1227,28 +1384,41 @@ export function computeFullUsTaxPlan(params: {
     sellGainRatio,
   })
 
-  const divSurplusAfterLivingUsd = Math.max(0, Math.round(totalTaxableCashDivUsd - grossNeeded))
+  const divSurplusAfterLivingUsd = Math.max(0, Math.round(nonSellLivingCashUsd - grossNeeded))
   const sellBasisReturnUsd = Math.max(0, requiredSellProceedsUsd - sellRealizedGainUsd)
+  const taxableSellExceedsBalance = requiredSellProceedsUsd > taxableCapitalUsd + 1
 
   // Per-holding breakdown including suggested share sales from taxable sellPool
   const holdingRows: HoldingIncomeRow[] = holdings.map((h) => {
     const amt = Math.max(0, h.amountUsd)
-    const cashDiv = amt * h.yieldPct
-    const inSellPool = h.shell === 'taxable' && sellPool.some((sp) => sp.ticker === h.ticker && sp.shell === 'taxable')
+    const taxAmt = Math.max(0, h.taxableUsd)
+    const k401Amt = Math.max(0, h.trad401kUsd)
+    const rothAmt = Math.max(0, h.rothUsd)
+    const taxDiv = taxAmt * h.yieldPct
+    const k401Div = k401Amt * h.yieldPct
+    const rothDiv = rothAmt * h.yieldPct
+    const cashDiv = taxDiv + k401Div + rothDiv
+    const inSellPool = taxAmt > 0 && sellPool.some((sp) => sp.ticker === h.ticker)
     const suggestedSellUsd =
-      inSellPool && sellPoolTotal > 0 ? requiredSellProceedsUsd * (amt / sellPoolTotal) : 0
+      inSellPool && sellPoolTotal > 0 ? requiredSellProceedsUsd * (taxAmt / sellPoolTotal) : 0
     return {
       ticker: h.ticker,
       short: h.short,
       shell: h.shell,
       amountUsd: Math.round(amt),
+      taxableUsd: Math.round(taxAmt),
+      trad401kUsd: Math.round(k401Amt),
+      rothUsd: Math.round(rothAmt),
       weightPct: totalCapitalUsd > 0 ? amt / totalCapitalUsd : 0,
       yieldPct: h.yieldPct,
       annualCashDivUsd: Math.round(cashDiv),
-      ordDivUsd: h.shell === 'taxable' ? Math.round(cashDiv * h.ordShare) : 0,
-      treasuryIntUsd: h.shell === 'taxable' ? Math.round(cashDiv * h.treasuryShare) : 0,
-      qualDivUsd: h.shell === 'taxable' ? Math.round(cashDiv * h.qualShare) : 0,
-      rocDivUsd: h.shell === 'taxable' ? Math.round(cashDiv * h.rocShare) : 0,
+      taxableCashDivUsd: Math.round(taxDiv),
+      trad401kCashDivUsd: Math.round(k401Div),
+      rothCashDivUsd: Math.round(rothDiv),
+      ordDivUsd: Math.round(taxDiv * h.ordShare),
+      treasuryIntUsd: Math.round(taxDiv * h.treasuryShare),
+      qualDivUsd: Math.round(taxDiv * h.qualShare),
+      rocDivUsd: Math.round(taxDiv * h.rocShare),
       suggestedSellUsd: Math.round(suggestedSellUsd),
       taxTag: h.taxTag,
       color: h.color,
@@ -1261,21 +1431,29 @@ export function computeFullUsTaxPlan(params: {
     household,
     totalCapitalUsd: Math.round(totalCapitalUsd),
     taxableCapitalUsd: Math.round(taxableCapitalUsd),
+    trad401kCapitalUsd: Math.round(trad401kCapitalUsd),
+    rothCapitalUsd: Math.round(rothCapitalUsd),
     shelteredCapitalUsd: Math.round(shelteredCapitalUsd),
     targetNetLivingUsd: Math.round(targetNetLivingUsd),
     grossCashNeededUsd: Math.round(grossNeeded),
     totalTaxableCashDivUsd: Math.round(totalTaxableCashDivUsd),
+    trad401kCashDivUsd: Math.round(trad401kCashDivUsd),
+    rothCashDivUsd: Math.round(rothCashDivUsd),
     shelteredCashDivUsd: Math.round(shelteredCashDivUsd),
     ordinaryDivUsd: Math.round(ordinaryDivUsd),
     treasuryIntUsd: Math.round(treasuryIntUsd),
     qualifiedDivUsd: Math.round(qualifiedDivUsd),
     rocDeferredUsd: Math.round(rocDeferredUsd),
+    trad401kDrawUsd: Math.round(effectiveTrad401kDrawUsd),
+    trad401kIsConversion,
+    rothDrawUsd: Math.round(effectiveRothDrawUsd),
     requiredSellProceedsUsd: Math.round(requiredSellProceedsUsd),
     sellBasisReturnUsd: Math.round(sellBasisReturnUsd),
     sellRealizedGainUsd: Math.round(sellRealizedGainUsd),
     sellStandardLtcgUsd: Math.round(sellStandardLtcgUsd),
     sellCollectibleGainUsd: Math.round(sellCollectibleGainUsd),
     divSurplusAfterLivingUsd,
+    taxableSellExceedsBalance,
     hsaDeductionUsd,
     agiUsd: Math.round(agiUsd),
     acaMagiUsd: Math.round(acaMagiUsd),
@@ -1288,7 +1466,7 @@ export function computeFullUsTaxPlan(params: {
     stateLocalTaxUsd: Math.round(stateLocalTaxUsd),
     totalTaxUsd: Math.round(totalTaxUsd),
     effectiveTaxRateOnSpend:
-      grossNeeded > 0 ? totalTaxUsd / Math.max(grossNeeded, totalTaxableCashDivUsd, 1) : 0,
+      grossNeeded > 0 ? totalTaxUsd / Math.max(grossNeeded, nonSellLivingCashUsd, 1) : 0,
     aca,
     totalTaxPlusHealthUsd: Math.round(totalTaxUsd + aca.actualOutOfPocketAnnualUsd),
     holdingRows,

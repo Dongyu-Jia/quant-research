@@ -724,14 +724,14 @@ export default function App() {
         </header>
       )}
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-3.5 sm:py-5 space-y-4 sm:space-y-5">
         {/* STEP 1: Clean, Calm Core Input Bar (Advanced Rules & Asset Pool Collapsed by Default) */}
-        <section className="bg-surface border border-stone-200 rounded-xl p-4 shadow-sm space-y-3.5">
-          <div className="flex flex-wrap items-end justify-between gap-4">
+        <section className="bg-surface border border-stone-200 rounded-xl p-3.5 sm:p-4 shadow-sm space-y-3.5">
+          <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
             {/* Core Control 1: Annual Living Expense */}
-            <div className="flex-1 min-w-[310px] space-y-1.5">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-ink whitespace-nowrap">
+            <div className="w-full sm:flex-1 sm:min-w-[280px] space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                <span className="font-semibold text-ink">
                   退休后每年想花多少钱
                   <HelpTip
                     align="left"
@@ -739,7 +739,7 @@ export default function App() {
                   />
                 </span>
                 {baseData && (
-                  <span className="num font-bold text-pine text-sm whitespace-nowrap">
+                  <span className="num font-bold text-pine text-sm">
                     {fmtUsd(baseData.expense.annual_expense_usd)}/年
                     <span className="text-[11px] font-normal text-muted ml-1">
                       ({fmtUsd(baseData.expense.monthly_expense_usd)}/月)
@@ -751,7 +751,7 @@ export default function App() {
                 <select
                   value={incomeBasis}
                   onChange={(e) => setIncomeBasis(e.target.value as any)}
-                  className="rounded-lg border border-stone-300 bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink"
+                  className="w-full sm:w-auto rounded-lg border border-stone-300 bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink"
                 >
                   <option value="household">美国家庭中位收入</option>
                   <option value="personal">美国个人中位收入</option>
@@ -771,7 +771,7 @@ export default function App() {
                     />
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2 flex-1 min-w-[150px]">
+                  <div className="flex items-center gap-2 flex-1 min-w-[140px]">
                     <input
                       type="range"
                       min={1.0}
@@ -781,14 +781,14 @@ export default function App() {
                       onChange={(e) => setIncomeMult(Number(e.target.value))}
                       className="w-full accent-teal-700"
                     />
-                    <span className="num text-xs font-bold text-ink w-10 text-right">{incomeMult.toFixed(1)}倍</span>
+                    <span className="num text-xs font-bold text-ink w-10 text-right shrink-0">{incomeMult.toFixed(1)}倍</span>
                   </div>
                 )}
               </div>
             </div>
 
             {/* Core Control 2: Vivid Bear-Market Survival Strategy */}
-            <div className="space-y-1.5">
+            <div className="w-full sm:w-auto space-y-1.5">
               <div className="text-xs font-semibold text-ink">
                 大熊市过冬策略
                 <HelpTip text="只有市场真正大跌（近1年真实跌超10%或3年回撤超18%）才触发。选得越能扛（甚至灾年去开 Uber / 做兼职做到 0 提款），退休起步本金就能省下几十万美元；市场企稳立刻恢复全额消费。" />
@@ -800,7 +800,7 @@ export default function App() {
                     : disasterCut
                 }
                 onChange={(e) => setDisasterCut(Number(e.target.value))}
-                className="rounded-lg border border-amber-300 bg-amber-50/50 px-2.5 py-1.5 text-xs font-semibold text-amber-900"
+                className="w-full sm:w-auto rounded-lg border border-amber-300 bg-amber-50/50 px-2.5 py-1.5 text-xs font-semibold text-amber-900"
               >
                 {DISASTER_PRESETS.map((p) => (
                   <option key={p.val} value={p.val}>
@@ -814,7 +814,7 @@ export default function App() {
             </div>
 
             {/* Core Control 3: Minimum Dividend Funding Share */}
-            <div className="space-y-1.5">
+            <div className="w-full sm:w-auto space-y-1.5">
               <div className="text-xs font-semibold text-ink">
                 分红覆盖生活费
                 <HelpTip text="设定每年平均生活费里，至少有多少比例直接靠股息/利息现金发放（一股不卖）；不够的部分才卖出稳健桶份额补齐。比例越高，心理越踏实，但所需初始本金会略高。" />
@@ -822,7 +822,7 @@ export default function App() {
               <select
                 value={minDivCoverage}
                 onChange={(e) => setMinDivCoverage(Number(e.target.value))}
-                className="rounded-lg border border-teal-300 bg-teal-50/50 px-2.5 py-1.5 text-xs num font-semibold text-pine"
+                className="w-full sm:w-auto rounded-lg border border-teal-300 bg-teal-50/50 px-2.5 py-1.5 text-xs num font-semibold text-pine"
               >
                 <option value={0.5}>至少 50% 分红直付</option>
                 <option value={0.6}>至少 60% 分红直付</option>
@@ -834,28 +834,28 @@ export default function App() {
             </div>
 
             {/* Core Actions: Toggle Advanced Drawer + Run CTA */}
-            <div className="flex items-center gap-2">
+            <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowAdvancedConfig((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg border text-xs font-medium transition-colors ${
                   showAdvancedConfig
                     ? 'bg-subtle border-stone-400 text-ink'
                     : 'bg-canvas border-stone-300 text-muted hover:text-ink hover:bg-subtle'
                 }`}
               >
-                <Sliders className="w-3.5 h-3.5" />
-                <span>高级规则与资产池 ({selectedTickers.length})</span>
-                {showAdvancedConfig ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                <Sliders className="w-3.5 h-3.5 shrink-0" />
+                <span>高级规则 ({selectedTickers.length})</span>
+                {showAdvancedConfig ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
               </button>
 
               <button
                 type="button"
                 onClick={handleRunOptimizer}
                 disabled={optLoading}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-orange-700 text-white text-xs font-semibold hover:bg-orange-800 shadow-sm disabled:opacity-50"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 sm:py-1.5 rounded-lg bg-orange-700 text-white text-xs font-semibold hover:bg-orange-800 shadow-sm disabled:opacity-50"
               >
-                <Sparkles className={`w-3.5 h-3.5 ${optLoading ? 'animate-spin' : ''}`} />
+                <Sparkles className={`w-3.5 h-3.5 shrink-0 ${optLoading ? 'animate-spin' : ''}`} />
                 {optLoading ? '测算中...' : '测算最优方案'}
               </button>
             </div>
@@ -1211,9 +1211,9 @@ export default function App() {
 
         {/* STEP 3: Four Plain-Language Hero Summary Numbers */}
         {activeScheme && baseData && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-surface border border-stone-200 rounded-xl p-3.5 shadow-sm">
-              <div className="flex items-center justify-between text-xs text-muted">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            <div className="bg-surface border border-stone-200 rounded-xl p-3 sm:p-3.5 shadow-sm min-w-0">
+              <div className="flex items-center justify-between gap-1 text-xs text-muted">
                 <span>
                   退休最低本金
                   <HelpTip
@@ -1223,23 +1223,23 @@ export default function App() {
                     )}。`}
                   />
                 </span>
-                <Award className="w-4 h-4 text-pine" />
+                <Award className="w-4 h-4 text-pine shrink-0" />
               </div>
-              <div className="text-2xl font-bold num text-pine mt-1">{fmtUsdM(activeScheme.min_capital_usd)}</div>
+              <div className="text-xl sm:text-2xl font-bold num text-pine mt-1">{fmtUsdM(activeScheme.min_capital_usd)}</div>
               <div className="text-[11px] text-muted mt-0.5 num">
                 = {activeScheme.min_multiple?.toFixed(1)} 倍年生活费
               </div>
             </div>
 
-            <div className="bg-surface border border-stone-200 rounded-xl p-3.5 shadow-sm">
-              <div className="flex items-center justify-between text-xs text-muted">
+            <div className="bg-surface border border-stone-200 rounded-xl p-3 sm:p-3.5 shadow-sm min-w-0">
+              <div className="flex items-center justify-between gap-1 text-xs text-muted">
                 <span>
                   现金分红覆盖率
                   <HelpTip text="27 年里平均有多少比例的生活费直接来自组合派发的股息/利息现金，不需要卖出一股股票；其余部分从稳健桶补齐。" />
                 </span>
-                <Coins className="w-4 h-4 text-up" />
+                <Coins className="w-4 h-4 text-up shrink-0" />
               </div>
-              <div className="text-2xl font-bold num text-up mt-1">
+              <div className="text-xl sm:text-2xl font-bold num text-up mt-1">
                 {fmtPct(activeScheme.cohort_2000?.avg_div_coverage_pct, 1)}
               </div>
               <div className="text-[11px] text-muted mt-0.5 num">
@@ -1247,15 +1247,15 @@ export default function App() {
               </div>
             </div>
 
-            <div className="bg-surface border border-stone-200 rounded-xl p-3.5 shadow-sm">
-              <div className="flex items-center justify-between text-xs text-muted">
+            <div className="bg-surface border border-stone-200 rounded-xl p-3 sm:p-3.5 shadow-sm min-w-0">
+              <div className="flex items-center justify-between gap-1 text-xs text-muted">
                 <span>
                   最差时守住本金
                   <HelpTip text="扫描 2000–2017 全部 18 个历史退休起点的每一个月，前两桶真实购买力最低跌到初始本金的这一比例（不含多余资金桶3）。" />
                 </span>
-                <ShieldCheck className="w-4 h-4 text-pine" />
+                <ShieldCheck className="w-4 h-4 text-pine shrink-0" />
               </div>
-              <div className="text-2xl font-bold num text-ink mt-1">
+              <div className="text-xl sm:text-2xl font-bold num text-ink mt-1">
                 {fmtPct(activeScheme.worst_min_real_ratio ?? activeScheme.cohort_2000?.min_real_ratio, 1)}
               </div>
               <div className="text-[11px] text-muted mt-0.5">
@@ -1264,8 +1264,8 @@ export default function App() {
               </div>
             </div>
 
-            <div className="bg-surface border border-stone-200 rounded-xl p-3.5 shadow-sm">
-              <div className="flex items-center justify-between text-xs text-muted">
+            <div className="bg-surface border border-stone-200 rounded-xl p-3 sm:p-3.5 shadow-sm min-w-0">
+              <div className="flex items-center justify-between gap-1 text-xs text-muted">
                 <span>
                   对比传统 60/40
                   <HelpTip
@@ -1277,9 +1277,9 @@ export default function App() {
                     }。`}
                   />
                 </span>
-                <TrendingUp className="w-4 h-4 text-amber" />
+                <TrendingUp className="w-4 h-4 text-amber shrink-0" />
               </div>
-              <div className={`text-xl font-bold num mt-1.5 ${base6040?.feasible ? 'text-amber' : 'text-pine'}`}>
+              <div className={`text-base sm:text-xl font-bold num mt-1.5 ${base6040?.feasible ? 'text-amber' : 'text-pine'}`}>
                 {base6040?.min_capital_usd && activeScheme.min_capital_usd
                   ? `少攒 ${fmtUsdM(base6040.min_capital_usd - activeScheme.min_capital_usd)}`
                   : '传统方案不达标'}
@@ -1295,7 +1295,7 @@ export default function App() {
 
         {/* STEP 4: How to Allocate (Plain Bucket Breakdown + Optional Surplus Pure-CAGR + Visual Charts) */}
         {activeScheme && baseData && (
-          <section className="bg-surface border border-stone-200 rounded-xl p-4 sm:p-5 shadow-sm space-y-5">
+          <section className="bg-surface border border-stone-200 rounded-xl p-3.5 sm:p-5 shadow-sm space-y-4 sm:space-y-5">
             {/* Section Header + Plain Extraction Rule Tag + Optional Mode Toggle */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -1556,7 +1556,7 @@ export default function App() {
                 )}
 
                 {/* Compact Surplus Capital Bar */}
-                <div className="rounded-lg border border-indigo-200/80 bg-indigo-50/30 px-3.5 py-2.5 text-xs space-y-2">
+                <div className="rounded-lg border border-indigo-200/80 bg-indigo-50/30 px-3 sm:px-3.5 py-2.5 text-xs space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-indigo-900">
@@ -1566,7 +1566,7 @@ export default function App() {
                           text="如果您的实际本金高于退休最低门槛，生活费依然锁定不变，多出的每一块钱都会自动放进「多余资金纯复利桶」（零提取），专注滚大长期财富。"
                         />
                       </span>
-                      <div className="flex items-center gap-1 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1 text-[11px]">
                         {[
                           { label: '刚好够用', mult: 1.0 },
                           { label: '+25%', mult: 1.25 },
@@ -1597,7 +1597,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[11px] text-muted">实际投入</span>
                       <div className="relative">
                         <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted text-[11px]">$</span>
@@ -1666,7 +1666,7 @@ export default function App() {
 
             {/* STEP 5: Visual History Verification (3 Clean Charts + Collapsible 27-Row Table) */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
-              <div className="border border-stone-200/80 rounded-lg p-3 bg-canvas/35">
+              <div className="min-w-0 border border-stone-200/80 rounded-lg p-2.5 sm:p-3 bg-canvas/35">
                 <div className="text-xs font-semibold text-ink mb-1 px-1">
                   2000 年最差顶点退休，27 年真实资产变化
                   <HelpTip
@@ -1698,7 +1698,7 @@ export default function App() {
                 )}
               </div>
 
-              <div className="border border-stone-200/80 rounded-lg p-3 bg-canvas/35">
+              <div className="min-w-0 border border-stone-200/80 rounded-lg p-2.5 sm:p-3 bg-canvas/35">
                 <div className="text-xs font-semibold text-ink mb-1 px-1">
                   2000–2022 任意一年退休，期末还剩几倍本金
                   <HelpTip
@@ -1810,8 +1810,10 @@ export default function App() {
                 />
 
                 {showLedgerTable && (
-                  <div className="max-h-64 overflow-y-auto rounded-md border border-stone-200 bg-surface">
-                    <table className="w-full text-[11px] border-collapse">
+                  <>
+                    <div className="sm:hidden text-[10.5px] text-muted">← 左右滑动查看 27 年完整账本 →</div>
+                    <div className="max-h-72 overflow-auto rounded-md border border-stone-200 bg-surface">
+                      <table className="w-full min-w-[680px] text-[11px] border-collapse">
                       <thead className="sticky top-0 bg-subtle text-muted border-b border-stone-200 z-10">
                         <tr>
                           <th className="py-1.5 px-2.5 text-left font-semibold">年份</th>
@@ -1877,6 +1879,7 @@ export default function App() {
                       </tbody>
                     </table>
                   </div>
+                  </>
                 )}
               </div>
             )}
@@ -1888,19 +1891,19 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowBottomTools((v) => !v)}
-            className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-ink hover:bg-subtle/50 transition-colors"
+            className="w-full px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2 text-left text-xs font-semibold text-ink hover:bg-subtle/50 transition-colors"
           >
-            <span className="inline-flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-pine" />
+            <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+              <Sliders className="w-4 h-4 text-pine shrink-0" />
               <span>进阶工具与数据校验</span>
-              <span className="font-normal text-muted">
+              <span className="font-normal text-muted text-[11px]">
                 （手动微调两桶比例 · 房租 vs 美联储通胀对比 · 历史数据与合成精度核验）
               </span>
             </span>
             {showBottomTools ? (
-              <ChevronUp className="w-4 h-4 text-muted" />
+              <ChevronUp className="w-4 h-4 text-muted shrink-0" />
             ) : (
-              <ChevronDown className="w-4 h-4 text-muted" />
+              <ChevronDown className="w-4 h-4 text-muted shrink-0" />
             )}
           </button>
 
@@ -2106,7 +2109,7 @@ export default function App() {
                     <div>
                       <h3 className="text-xs font-bold text-ink mb-2">晚上市标的合成回溯校验（重叠实盘期对比）</h3>
                       <div className="overflow-x-auto border border-stone-200 rounded-lg">
-                        <table className="w-full text-xs">
+                        <table className="w-full min-w-[620px] text-xs">
                           <thead className="bg-subtle text-muted border-b border-stone-200">
                             <tr>
                               <th className="text-left px-3 py-2">标的</th>
@@ -2148,7 +2151,7 @@ export default function App() {
                         全部 {baseData.meta.asset_stats.length} 只备选资产 27 年表现（2000–2026）
                       </h3>
                       <div className="overflow-x-auto border border-stone-200 rounded-lg">
-                        <table className="w-full text-xs">
+                        <table className="w-full min-w-[520px] text-xs">
                           <thead className="bg-subtle text-muted border-b border-stone-200">
                             <tr>
                               <th className="text-left px-3 py-2">标的</th>

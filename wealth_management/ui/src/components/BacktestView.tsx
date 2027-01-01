@@ -671,7 +671,7 @@ export const BacktestView: React.FC<Props> = ({
                 max={Math.max(0, btData.weight_history.dates.length - 1)}
                 value={safeIdx}
                 onChange={(e) => setSnapshotIdx(Number(e.target.value))}
-                className="flex-1 min-w-[160px] accent-brand"
+                className="flex-1 min-w-[140px] w-full sm:w-auto accent-brand"
               />
               <div className="flex items-center gap-3 num text-[11px] shrink-0">
                 <span>
@@ -722,8 +722,8 @@ export const BacktestView: React.FC<Props> = ({
               </div>
 
               {/* Selected Date Holdings Snapshot Table */}
-              <div className="border border-slate-200 rounded-md overflow-hidden">
-                <div className="px-3 py-2 bg-subtle border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
+              <div className="border border-slate-200 rounded-md overflow-hidden min-w-0">
+                <div className="px-3 py-2 bg-subtle border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="font-semibold text-ink num">{snapshotDate}</span>
                     {isRebalEffectiveDate && (
@@ -770,8 +770,8 @@ export const BacktestView: React.FC<Props> = ({
                     )}
                   </div>
                 )}
-                <div className="max-h-[300px] overflow-y-auto">
-                  <table className="w-full text-xs">
+                <div className="max-h-[300px] overflow-auto">
+                  <table className="w-full min-w-[340px] text-xs">
                     <thead className="bg-canvas text-muted sticky top-0 border-b border-slate-200">
                       <tr>
                         <th className="text-left font-medium px-2.5 py-1.5">标的</th>

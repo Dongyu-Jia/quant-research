@@ -10,9 +10,11 @@ import {
   Landmark,
   Layers,
   LineChart,
+  Menu,
   Save,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   TrendingUp,
   X,
@@ -63,13 +65,13 @@ const DEFAULT_TICKERS = [
   'SGOV', 'TLT',
 ]
 
-const NAV_ITEMS: { id: TabId; num: string; label: string; sub: string; icon: React.FC<any> }[] = [
-  { id: 'universe', num: '1', label: '标的池 & 历史协方差', sub: '过滤 · 手动 ≤20 标的', icon: Layers },
-  { id: 'risk', num: '2', label: '波动率与协方差去噪', sub: 'GARCH · Ledoit-Wolf · RMT', icon: Activity },
-  { id: 'mu', num: '3', label: '预期收益 μ 引擎', sub: '反推 · 估值 · 3.1准度审计', icon: BarChart3 },
-  { id: 'solver', num: '4', label: '凯利 / 无杠杆求解器', sub: '有效前沿 · 权重与风险贡献', icon: Compass },
-  { id: 'backtest', num: '5', label: '同策略历史回测', sub: '1→5 严格同源 · 无穿越', icon: LineChart },
-  { id: 'execution', num: '6', label: '一键实盘执行', sub: 'IBKR · Alpaca · 模拟盘', icon: Send },
+const NAV_ITEMS: { id: TabId; num: string; label: string; shortLabel: string; sub: string; icon: React.FC<any> }[] = [
+  { id: 'universe', num: '1', label: '标的池 & 历史协方差', shortLabel: '标的池', sub: '过滤 · 手动 ≤20 标的', icon: Layers },
+  { id: 'risk', num: '2', label: '波动率与协方差去噪', shortLabel: '风险去噪', sub: 'GARCH · Ledoit-Wolf · RMT', icon: Activity },
+  { id: 'mu', num: '3', label: '预期收益 μ 引擎', shortLabel: 'μ 引擎', sub: '反推 · 估值 · 3.1准度审计', icon: BarChart3 },
+  { id: 'solver', num: '4', label: '凯利 / 无杠杆求解器', shortLabel: '求解器', sub: '有效前沿 · 权重与风险贡献', icon: Compass },
+  { id: 'backtest', num: '5', label: '同策略历史回测', shortLabel: '历史回测', sub: '1→5 严格同源 · 无穿越', icon: LineChart },
+  { id: 'execution', num: '6', label: '一键实盘执行', shortLabel: '实盘执行', sub: 'IBKR · Alpaca · 模拟盘', icon: Send },
 ]
 
 export default function App() {
@@ -107,6 +109,7 @@ export default function App() {
   }
 
   const [activeTab, setActiveTab] = useState<TabId>('universe')
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null)
   const [rfRate, setRfRate] = useState<number>(0.045)
   const [globalError, setGlobalError] = useState<string | null>(null)
@@ -780,76 +783,264 @@ export default function App() {
     return Object.keys(map).length > 0 ? map : null
   }, [optData])
 
+  const selectWealthTab = (tab: TabId) => {
+    setActiveTab(tab)
+    setMobileNavOpen(false)
+  }
+
+  const sidebarContent = (
+    <>
+      <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-sm font-bold tracking-tight text-ink">财富增厚 · Wealth Growth</div>
+          <div className="text-xs text-muted mt-0.5">积累期 · 多源投研与组合管理</div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          className="lg:hidden p-1.5 rounded-md text-slate-500 hover:bg-slate-100 hover:text-ink"
+          aria-label="关闭导航抽屉"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Strategy Manager Card (1->5 Single Unified Strategy Switcher) */}
+      <div className="p-3 border-b border-slate-200 bg-canvas/60 space-y-2 text-xs">
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            <Briefcase className="w-3.5 h-3.5 text-brand" />
+            策略管理 (1→5同源)
+          </span>
+          {isDirty && (
+            <span className="text-[10px] font-medium text-kelly">● 未保存</span>
+          )}
+        </div>
+        <select
+          value={activeStrategyId}
+          onChange={(e) => handleSwitchStrategy(e.target.value)}
+          className="w-full rounded border border-slate-300 bg-surface px-2 py-1.5 text-xs font-medium text-ink truncate"
+        >
+          {strategies.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+        <div className="grid grid-cols-3 gap-1">
+          <button
+            type="button"
+            onClick={handleSaveCurrentStrategy}
+            disabled={!activeStrategy || !isDirty}
+            className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded border border-slate-200 bg-surface text-[11px] text-ink hover:border-brand hover:text-brand disabled:opacity-40"
+            title="保存当前 1→5 修改到该策略"
+          >
+            <Save className="w-3 h-3" />
+            保存
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNewStratName(activeStrategy ? `${activeStrategy.name} (副本)` : '新策略')
+              setNewStratDesc('')
+              setShowSaveAsModal(true)
+              setMobileNavOpen(false)
+            }}
+            className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded border border-slate-200 bg-surface text-[11px] text-ink hover:border-brand hover:text-brand"
+            title="将当前 1→5 参数另存为新策略"
+          >
+            <CopyPlus className="w-3 h-3" />
+            另存
+          </button>
+          <button
+            type="button"
+            onClick={handleDeleteCurrentStrategy}
+            disabled={strategies.length <= 1}
+            className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded border border-slate-200 bg-surface text-[11px] text-muted hover:border-down hover:text-down disabled:opacity-35"
+            title="删除当前策略"
+          >
+            <Trash2 className="w-3 h-3" />
+            删除
+          </button>
+        </div>
+      </div>
+
+      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon
+          const active = activeTab === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => selectWealthTab(item.id)}
+              className={`w-full text-left px-3 py-2.5 rounded-md transition flex items-start gap-2.5 ${
+                active
+                  ? 'bg-blue-50 text-brand border border-blue-200/80'
+                  : 'text-slate-700 hover:bg-subtle border border-transparent'
+              }`}
+            >
+              <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${active ? 'text-brand' : 'text-slate-400'}`} />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">
+                  {item.num}. {item.label}
+                </div>
+                <div className="text-[11px] text-muted truncate mt-0.5">{item.sub}</div>
+              </div>
+            </button>
+          )
+        })}
+
+        <div className="pt-3 mt-3 border-t border-slate-200/90">
+          <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
+            独立研究沙盒
+          </div>
+          <button
+            type="button"
+            onClick={() => selectWealthTab('playground')}
+            className={`w-full text-left px-3 py-2.5 rounded-md transition flex items-start gap-2.5 ${
+              activeTab === 'playground'
+                ? 'bg-violet-50 text-violet-700 border border-violet-200/90'
+                : 'text-slate-700 hover:bg-violet-50/40 border border-transparent'
+            }`}
+          >
+            <FlaskConical
+              className={`w-4 h-4 mt-0.5 shrink-0 ${
+                activeTab === 'playground' ? 'text-violet-700' : 'text-violet-400'
+              }`}
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold truncate">Playground 单标的研究</div>
+              <div className="text-[11px] text-muted truncate mt-0.5">
+                PE/PFCF 分位 · 趋势通道 · 沙盒
+              </div>
+            </div>
+          </button>
+        </div>
+      </nav>
+
+      <div className="p-3 border-t border-slate-200 space-y-2 text-xs">
+        <div className="px-2.5 py-2 rounded bg-canvas border border-slate-200/80 space-y-1">
+          <div className="flex justify-between text-[11px]">
+            <span className="text-muted">当前标的池</span>
+            <span className="num font-semibold text-ink">{tickers.length} / 20</span>
+          </div>
+          <div className="flex justify-between text-[11px]">
+            <span className="text-muted">FRED 无风险利率</span>
+            <span className="num font-semibold text-up">{fmtPct(rfRate)}</span>
+          </div>
+          <div className="flex justify-between text-[11px]">
+            <span className="text-muted">仓位约束</span>
+            <span className="font-medium text-brand">
+              {solverMode === 'unlevered' ? (allowCash ? '允许现金' : '强制满仓') : solverMode}
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setShowKeyModal(true)
+            setMobileNavOpen(false)
+          }}
+          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 bg-surface text-muted hover:text-ink hover:bg-subtle transition"
+        >
+          <KeyRound className="w-3.5 h-3.5" />
+          数据源 & LLM 凭证设置
+        </button>
+      </div>
+    </>
+  )
+
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink">
       {/* Unified Full-Lifecycle Top Suite Navigation Bar: 复利方舟 (财富增厚 × 退休永续 × 税收规划) */}
-      <div className="h-12 shrink-0 sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 px-4 sm:px-5 flex items-center justify-between gap-3 shadow-sm">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="shrink-0 sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 px-3 sm:px-5 py-2 md:py-0 md:h-12 flex flex-wrap md:flex-nowrap items-center justify-between gap-2 md:gap-3 shadow-sm">
+        <div className="order-1 flex items-center gap-2 min-w-0">
+          {suite === 'wealth' && (
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-md bg-slate-800 border border-slate-700 text-slate-200 hover:text-white shrink-0"
+              aria-label="打开策略与模块菜单"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+          )}
           <div className="w-7 h-7 rounded-md bg-gradient-to-br from-teal-500 to-blue-600 flex items-center justify-center shadow-sm shrink-0">
             <Layers className="w-4 h-4 text-white" />
           </div>
           <div className="leading-tight truncate">
             <span className="text-sm font-bold tracking-tight text-white">复利方舟</span>
-            <span className="hidden sm:inline text-[11px] text-slate-400 ml-2">
+            <span className="hidden lg:inline text-[11px] text-slate-400 ml-2">
               Compounding Ark · 全周期个人量化财富平台
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 bg-slate-800/90 p-1 rounded-lg border border-slate-700/80">
+        <div className="order-3 md:order-2 w-full md:w-auto grid grid-cols-3 md:flex items-center gap-1 bg-slate-800/90 p-1 rounded-lg border border-slate-700/80">
           <button
             type="button"
-            onClick={() => switchSuite('wealth')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+            onClick={() => {
+              switchSuite('wealth')
+              setMobileNavOpen(false)
+            }}
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 md:px-3 py-1.5 md:py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
               suite === 'wealth'
                 ? 'bg-blue-600 text-white shadow-sm'
                 : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
             }`}
           >
-            <TrendingUp className="w-3.5 h-3.5" />
+            <TrendingUp className="w-3.5 h-3.5 shrink-0" />
             <span>财富增厚</span>
-            <span className={`hidden md:inline text-[10px] font-normal ${suite === 'wealth' ? 'text-blue-100' : 'text-slate-400'}`}>
+            <span className={`hidden lg:inline text-[10px] font-normal ${suite === 'wealth' ? 'text-blue-100' : 'text-slate-400'}`}>
               积累期
             </span>
           </button>
           <button
             type="button"
-            onClick={() => switchSuite('retirement')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+            onClick={() => {
+              switchSuite('retirement')
+              setMobileNavOpen(false)
+            }}
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 md:px-3 py-1.5 md:py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
               suite === 'retirement'
                 ? 'bg-teal-600 text-white shadow-sm'
                 : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
             }`}
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>退休永续</span>
-            <span className={`hidden md:inline text-[10px] font-normal ${suite === 'retirement' ? 'text-teal-100' : 'text-slate-400'}`}>
+            <span className={`hidden lg:inline text-[10px] font-normal ${suite === 'retirement' ? 'text-teal-100' : 'text-slate-400'}`}>
               提款期
             </span>
           </button>
           <button
             type="button"
-            onClick={() => switchSuite('tax')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+            onClick={() => {
+              switchSuite('tax')
+              setMobileNavOpen(false)
+            }}
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 md:px-3 py-1.5 md:py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
               suite === 'tax'
                 ? 'bg-amber-600 text-white shadow-sm'
                 : 'text-slate-300 hover:text-white hover:bg-slate-700/70'
             }`}
           >
-            <Landmark className="w-3.5 h-3.5" />
+            <Landmark className="w-3.5 h-3.5 shrink-0" />
             <span>税收规划</span>
-            <span className={`hidden md:inline text-[10px] font-normal ${suite === 'tax' ? 'text-amber-100' : 'text-slate-400'}`}>
+            <span className={`hidden lg:inline text-[10px] font-normal ${suite === 'tax' ? 'text-amber-100' : 'text-slate-400'}`}>
               美国税&医保
             </span>
           </button>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="order-2 md:order-3 flex items-center gap-2.5 shrink-0">
           <a
             href="/mobile/"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-semibold transition-colors shadow-sm"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-semibold transition-colors shadow-sm whitespace-nowrap"
             title="打开适合手机与朋友圈传播的动画趣味版：退休护照"
           >
             <span>🛂</span>
@@ -870,7 +1061,7 @@ export default function App() {
 
       {/* Pillar 3: 税收规划 · US Tax & ACA Cliff Planner */}
       {taxMounted && (
-        <div className={suite === 'tax' ? 'flex-1 flex flex-col' : 'hidden'}>
+        <div className={suite === 'tax' ? 'flex-1 flex flex-col min-w-0' : 'hidden'}>
           <TaxPlanningView
             wealthSolverWeights={wealthSolverWeights}
             wealthStrategyName={activeStrategy?.name}
@@ -880,192 +1071,100 @@ export default function App() {
 
       {/* Pillar 2: 退休永续 · Retirement Forever (kept alive once visited for 0ms instant switching) */}
       {retirementMounted && (
-        <div className={suite === 'retirement' ? 'flex-1 flex flex-col' : 'hidden'}>
+        <div className={suite === 'retirement' ? 'flex-1 flex flex-col min-w-0' : 'hidden'}>
           <iframe
             src="/retirement/?embedded=1"
             title="退休永续 · Retirement Forever"
-            className="w-full flex-1 border-0 bg-[#FAF9F6]"
-            style={{ minHeight: 'calc(100vh - 3rem)' }}
+            className="w-full flex-1 border-0 bg-[#FAF9F6] min-h-[calc(100dvh-5.6rem)] md:min-h-[calc(100dvh-3rem)]"
           />
         </div>
       )}
 
       {/* Pillar 1: 财富增厚 · Wealth Growth */}
       <div className={suite === 'wealth' ? 'flex-1 flex min-w-0' : 'hidden'}>
-      {/* Left Navigation Rail */}
-      <aside className="w-64 shrink-0 bg-surface border-r border-slate-200 flex flex-col sticky top-12 h-[calc(100vh-3rem)]">
-        <div className="px-4 py-3 border-b border-slate-200">
-          <div className="text-sm font-bold tracking-tight text-ink">财富增厚 · Wealth Growth</div>
-          <div className="text-xs text-muted mt-0.5">积累期 · 多源投研与组合管理</div>
-        </div>
+      {/* Desktop Left Navigation Rail */}
+      <aside className="hidden lg:flex w-64 shrink-0 bg-surface border-r border-slate-200 flex-col sticky top-12 h-[calc(100vh-3rem)]">
+        {sidebarContent}
+      </aside>
 
-        {/* Strategy Manager Card (1->5 Single Unified Strategy Switcher) */}
-        <div className="p-3 border-b border-slate-200 bg-canvas/60 space-y-2 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-              <Briefcase className="w-3.5 h-3.5 text-brand" />
-              策略管理 (1→5同源)
-            </span>
-            {isDirty && (
-              <span className="text-[10px] font-medium text-kelly">● 未保存</span>
-            )}
-          </div>
-          <select
-            value={activeStrategyId}
-            onChange={(e) => handleSwitchStrategy(e.target.value)}
-            className="w-full rounded border border-slate-300 bg-surface px-2 py-1.5 text-xs font-medium text-ink truncate"
-          >
-            {strategies.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-          <div className="grid grid-cols-3 gap-1">
-            <button
-              type="button"
-              onClick={handleSaveCurrentStrategy}
-              disabled={!activeStrategy || !isDirty}
-              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded border border-slate-200 bg-surface text-[11px] text-ink hover:border-brand hover:text-brand disabled:opacity-40"
-              title="保存当前 1→5 修改到该策略"
-            >
-              <Save className="w-3 h-3" />
-              保存
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setNewStratName(activeStrategy ? `${activeStrategy.name} (副本)` : '新策略')
-                setNewStratDesc('')
-                setShowSaveAsModal(true)
-              }}
-              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded border border-slate-200 bg-surface text-[11px] text-ink hover:border-brand hover:text-brand"
-              title="将当前 1→5 参数另存为新策略"
-            >
-              <CopyPlus className="w-3 h-3" />
-              另存
-            </button>
-            <button
-              type="button"
-              onClick={handleDeleteCurrentStrategy}
-              disabled={strategies.length <= 1}
-              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded border border-slate-200 bg-surface text-[11px] text-muted hover:border-down hover:text-down disabled:opacity-35"
-              title="删除当前策略"
-            >
-              <Trash2 className="w-3 h-3" />
-              删除
-            </button>
-          </div>
+      {/* Mobile / Tablet Slide-Over Navigation & Strategy Drawer */}
+      {mobileNavOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative z-10 w-[min(19rem,86vw)] max-w-full bg-surface border-r border-slate-200 flex flex-col h-full shadow-2xl">
+            {sidebarContent}
+          </aside>
         </div>
+      )}
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+      {/* Main Content Area */}
+      <main className="flex-1 min-w-0 flex flex-col">
+        {/* Mobile & Tablet Horizontal Module Pill Strip */}
+        <div className="lg:hidden bg-surface border-b border-slate-200 px-3 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {NAV_ITEMS.map((item) => {
-            const Icon = item.icon
             const active = activeTab === item.id
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full text-left px-3 py-2.5 rounded-md transition flex items-start gap-2.5 ${
+                onClick={() => selectWealthTab(item.id)}
+                className={`shrink-0 px-2.5 py-1.5 rounded-full text-xs font-semibold transition border whitespace-nowrap ${
                   active
-                    ? 'bg-blue-50 text-brand border border-blue-200/80'
-                    : 'text-slate-700 hover:bg-subtle border border-transparent'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
-                <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${active ? 'text-brand' : 'text-slate-400'}`} />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold truncate">
-                    {item.num}. {item.label}
-                  </div>
-                  <div className="text-[11px] text-muted truncate mt-0.5">{item.sub}</div>
-                </div>
+                {item.num}. {item.shortLabel}
               </button>
             )
           })}
-
-          <div className="pt-3 mt-3 border-t border-slate-200/90">
-            <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
-              独立研究沙盒
-            </div>
-            <button
-              type="button"
-              onClick={() => setActiveTab('playground')}
-              className={`w-full text-left px-3 py-2.5 rounded-md transition flex items-start gap-2.5 ${
-                activeTab === 'playground'
-                  ? 'bg-violet-50 text-violet-700 border border-violet-200/90'
-                  : 'text-slate-700 hover:bg-violet-50/40 border border-transparent'
-              }`}
-            >
-              <FlaskConical
-                className={`w-4 h-4 mt-0.5 shrink-0 ${
-                  activeTab === 'playground' ? 'text-violet-700' : 'text-violet-400'
-                }`}
-              />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold truncate">Playground 单标的研究</div>
-                <div className="text-[11px] text-muted truncate mt-0.5">
-                  PE/PFCF 分位 · 趋势通道 · 沙盒
-                </div>
-              </div>
-            </button>
-          </div>
-        </nav>
-
-        <div className="p-3 border-t border-slate-200 space-y-2 text-xs">
-          <div className="px-2.5 py-2 rounded bg-canvas border border-slate-200/80 space-y-1">
-            <div className="flex justify-between text-[11px]">
-              <span className="text-muted">当前标的池</span>
-              <span className="num font-semibold text-ink">{tickers.length} / 20</span>
-            </div>
-            <div className="flex justify-between text-[11px]">
-              <span className="text-muted">FRED 无风险利率</span>
-              <span className="num font-semibold text-up">{fmtPct(rfRate)}</span>
-            </div>
-            <div className="flex justify-between text-[11px]">
-              <span className="text-muted">仓位约束</span>
-              <span className="font-medium text-brand">
-                {solverMode === 'unlevered' ? (allowCash ? '允许现金' : '强制满仓') : solverMode}
-              </span>
-            </div>
-          </div>
-
           <button
             type="button"
-            onClick={() => setShowKeyModal(true)}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 bg-surface text-muted hover:text-ink hover:bg-subtle transition"
+            onClick={() => selectWealthTab('playground')}
+            className={`shrink-0 px-2.5 py-1.5 rounded-full text-xs font-semibold transition border whitespace-nowrap ${
+              activeTab === 'playground'
+                ? 'bg-violet-600 text-white border-violet-600 shadow-sm'
+                : 'bg-violet-50/70 text-violet-700 border-violet-200 hover:bg-violet-100/70'
+            }`}
           >
-            <KeyRound className="w-3.5 h-3.5" />
-            数据源 & LLM 凭证设置
+            🧪 Playground
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:border-brand whitespace-nowrap"
+          >
+            <SlidersHorizontal className="w-3 h-3" />
+            策略
           </button>
         </div>
-      </aside>
 
-      {/* Main Content Area */}
-      <main className="flex-1 min-w-0 flex flex-col">
         {/* Top Context Header */}
-        <header className="sticky top-12 z-10 bg-surface/95 backdrop-blur border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <header className="lg:sticky lg:top-12 z-10 bg-surface/95 backdrop-blur border-b border-slate-200 px-3 sm:px-6 py-2 sm:py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           {activeTab === 'playground' ? (
             <>
-              <div className="flex items-center gap-2 text-xs text-muted">
-                <span className="px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 font-semibold">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-muted min-w-0">
+                <span className="px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 font-semibold shrink-0">
                   独立 Playground 沙盒
                 </span>
-                <span>单标的估值百分位 + 趋势波动通道 + 择时实验（完全独立，不修改 1→6 组合策略）</span>
+                <span className="line-clamp-2 sm:line-clamp-none">单标的估值百分位 + 趋势波动通道 + 择时实验（完全独立，不修改 1→6 组合策略）</span>
               </div>
-              <div className="text-xs text-muted num">FRED 无风险利率: {fmtPct(rfRate)}</div>
+              <div className="text-xs text-muted num shrink-0">FRED 无风险利率: {fmtPct(rfRate)}</div>
             </>
           ) : (
             <>
-              <div className="flex items-center gap-2 text-xs text-muted overflow-x-auto">
+              <div className="flex items-center gap-2 text-xs text-muted overflow-x-auto no-scrollbar max-w-full min-w-0">
                 {activeStrategy && (
                   <span className="px-2 py-0.5 rounded bg-blue-50 text-brand border border-blue-200 font-semibold shrink-0">
                     {activeStrategy.name}
                   </span>
                 )}
-                <span className="num text-slate-700 truncate max-w-[440px]">{tickers.join(' · ')}</span>
+                <span className="num text-slate-700 truncate max-w-[220px] sm:max-w-[440px]">{tickers.join(' · ')}</span>
               </div>
-              <div className="flex items-center gap-3 text-xs text-muted num">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-muted num">
                 <span>窗口: {lookbackYears}Y</span>
                 <span>风险: {covModel}</span>
                 {optData && (
@@ -1078,7 +1177,7 @@ export default function App() {
           )}
         </header>
 
-        <div className="p-6 max-w-[1440px] w-full mx-auto space-y-4">
+        <div className="p-3 sm:p-5 lg:p-6 max-w-[1440px] w-full mx-auto space-y-4">
           {toastMsg && (
             <div className="px-4 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-up flex items-center justify-between">
               <span>{toastMsg}</span>
@@ -1243,8 +1342,8 @@ export default function App() {
 
       {/* Save As New Strategy Modal */}
       {showSaveAsModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-surface border border-slate-200 rounded-lg max-w-md w-full p-5 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-surface border border-slate-200 rounded-lg max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-ink">另存为新策略</h3>
               <button type="button" onClick={() => setShowSaveAsModal(false)}>
@@ -1299,8 +1398,8 @@ export default function App() {
 
       {/* Optional API Key Modal */}
       {showKeyModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-surface border border-slate-200 rounded-lg max-w-md w-full p-5 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-surface border border-slate-200 rounded-lg max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-ink">外部 API 凭证覆盖（可选）</h3>
               <button type="button" onClick={() => setShowKeyModal(false)}>

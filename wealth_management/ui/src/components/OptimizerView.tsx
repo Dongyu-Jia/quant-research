@@ -217,15 +217,15 @@ export const OptimizerView: React.FC<Props> = ({
         </div>
 
         {/* Constraint Controls */}
-        <div className="flex flex-wrap items-center gap-5 pt-2 border-t border-slate-100 text-xs">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-5 pt-2 border-t border-slate-100 text-xs">
           {solverMode === 'unlevered' && (
             <>
-              <div className="flex items-center gap-2">
-                <span className="text-muted">无杠杆目标曲率：</span>
+              <div className="flex flex-wrap items-center gap-2 max-w-full">
+                <span className="text-muted shrink-0">无杠杆目标曲率：</span>
                 <select
                   value={unleveredGamma}
                   onChange={(e) => setUnleveredGamma(Number(e.target.value))}
-                  className="rounded border border-slate-300 bg-surface px-2 py-1"
+                  className="max-w-full min-w-0 rounded border border-slate-300 bg-surface px-2 py-1"
                 >
                   <option value={2.0}>半凯利风险厌恶 (γ = 2, 推荐)</option>
                   <option value={1.0}>满凯利最大化长期复利 (γ = 1)</option>

@@ -278,36 +278,36 @@ export const ExpectedReturnsView: React.FC<Props> = ({
 
         {/* Secondary controls */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-muted" />
-              <span className="text-muted">融合方式：</span>
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+              <Sliders className="w-3.5 h-3.5 text-muted shrink-0" />
+              <span className="text-muted shrink-0">融合方式：</span>
               <select
                 value={aggregationMode}
                 onChange={(e) => setAggregationMode(e.target.value as any)}
-                className="rounded border border-slate-300 bg-surface px-2 py-1"
+                className="max-w-full min-w-0 rounded border border-slate-300 bg-surface px-2 py-1"
               >
                 <option value="weighted_avg">加权平均 (默认，缺失自动跳过)</option>
                 <option value="black_litterman">Black-Litterman 贝叶斯融合 (PyPortfolioOpt)</option>
               </select>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-muted">B. 先验基准：</span>
+            <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+              <span className="text-muted shrink-0">B. 先验基准：</span>
               <select
                 value={priorMode}
                 onChange={(e) => setPriorMode(e.target.value as any)}
-                className="rounded border border-slate-300 bg-surface px-2 py-1"
+                className="max-w-full min-w-0 rounded border border-slate-300 bg-surface px-2 py-1"
               >
                 <option value="risk_parity">跨资产逆波动均衡 (推荐)</option>
                 <option value="market_cap">市值 / AUM 权重 (CAPM)</option>
               </select>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-muted">C. 估值口径：</span>
+            <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+              <span className="text-muted shrink-0">C. 估值口径：</span>
               <select
                 value={valuationMetric}
                 onChange={(e) => setValuationMetric(e.target.value as ValuationMetric)}
-                className="rounded border border-slate-300 bg-surface px-2 py-1 font-medium text-ink"
+                className="max-w-full min-w-0 rounded border border-slate-300 bg-surface px-2 py-1 font-medium text-ink"
                 title="个股与股票型 ETF 均支持双口径：P/FCF 对 ETF 自动穿透前十大重仓 SEC 滚动 TTM 现金转化率，净抵消指数内买卡循环 CapEx；P/E 用折旧平滑单家公司买卡冲击；50/50 融合兼顾两视角。"
               >
                 <option value="blend">P/FCF + P/E 均权融合 (50/50 · 推荐)</option>
@@ -375,7 +375,7 @@ export const ExpectedReturnsView: React.FC<Props> = ({
 
       {/* Main 5-Source Expected Returns Table */}
       <section className="bg-surface border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-3.5 sm:px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-ink">各资产六源（A–F）年度 μ 明细与主观价格录入</h3>
             <p className="text-xs text-muted mt-0.5">

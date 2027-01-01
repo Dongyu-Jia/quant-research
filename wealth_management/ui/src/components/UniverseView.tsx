@@ -370,20 +370,20 @@ export const UniverseView: React.FC<Props> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 w-full sm:w-auto">
             <input
               type="text"
               value={manualInput}
               onChange={(e) => setManualInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleManualAdd()}
               placeholder="手动加标的，如 TSLA, AVGO"
-              className="w-48 text-xs num rounded-md border border-slate-300 px-2.5 py-1.5 focus:outline-none focus:border-brand"
+              className="flex-1 sm:flex-none sm:w-48 min-w-0 text-xs num rounded-md border border-slate-300 px-2.5 py-1.5 focus:outline-none focus:border-brand"
             />
             <button
               type="button"
               onClick={handleManualAdd}
               disabled={adding || tickers.length >= maxLimit}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 bg-surface hover:bg-subtle disabled:opacity-40"
+              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 bg-surface hover:bg-subtle disabled:opacity-40"
             >
               <Plus className="w-3.5 h-3.5" />
               {adding ? '校验中' : '添加'}
