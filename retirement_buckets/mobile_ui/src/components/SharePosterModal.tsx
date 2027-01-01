@@ -223,7 +223,7 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
       ctx.fillStyle = 'rgba(241, 245, 249, 0.92)'
       ctx.font = 'bold 19px "PingFang SC", sans-serif'
       ctx.fillText(
-        '2000–2026 历史回测：穿越三次大股灾 · 18/18 周期全扛住',
+        '2000–2026 历史回测：穿越三次大股灾 · 18个滚动周期全扛住',
         boxX + 24,
         bannerY + 74,
         boxW - 48
@@ -258,7 +258,7 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
   const shareText = `🛂 AGI 来了，你准备好退休了吗？
 🌍 我要在 ${country.flag}${city.name} 退休！
 🧺 我的永续退休持仓：${holdingsText}
-📈 2000–2026 历史回测：领完生活费、扣完通胀后仍年化 +${(blendedCagr * 100).toFixed(1)}%，18/18 周期全扛住！
+📈 2000–2026 历史回测：领完生活费、扣完通胀后仍年化 +${(blendedCagr * 100).toFixed(1)}%，18个滚动周期全扛住！
 🔥 努力吧少年！来测测你的退休护照～`
 
   const handleCopyText = async () => {

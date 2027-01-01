@@ -1519,9 +1519,9 @@ export default function App() {
                 )
               })()}
 
-              {/* Clean 1-Line 18/18 Historical Resilience Badge */}
+              {/* Clean 1-Line Rolling Cohorts Historical Resilience Badge */}
               <div className="pt-3 border-t border-white/15 flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-black text-white">🛡️ 2000–2017 任意一年起步：18/18 历史周期全扛住</span>
+                <span className="font-black text-white">🛡️ 2000–2017 任意一年起步：18个滚动周期全扛住</span>
                 <span className="text-emerald-300 font-bold num whitespace-nowrap">
                   底谷 ≥ {Math.round(recScheme.min_path_multiple * 100)}%
                 </span>
