@@ -1177,19 +1177,51 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
                         <span className="text-xs font-bold text-ink">{fmtUsd(row.amountUsd, true)}</span>
                         <span className="text-[10.5px] text-muted">{fmtPct(row.weightPct, 1)}</span>
                       </div>
-                      <div className="text-[10px] text-muted truncate num">
-                        {row.shell === 'mixed' ? (
-                          <span>
-                            {row.taxableUsd > 0 ? `普${fmtUsd(row.taxableUsd, true)} ` : ''}
-                            {row.trad401kUsd > 0 ? `401k:${fmtUsd(row.trad401kUsd, true)} ` : ''}
-                            {row.rothUsd > 0 ? `Roth:${fmtUsd(row.rothUsd, true)}` : ''}
-                          </span>
-                        ) : (
-                          <span>
-                            {row.short} · {row.annualCashDivUsd > 0 ? `息 ${fmtUsd(row.annualCashDivUsd, true)}` : '零分红'}
-                          </span>
-                        )}
-                      </div>
+                      {row.shell === 'mixed' ? (
+                        <div className="space-y-1 pt-0.5">
+                          <div className="h-1.5 w-full rounded-full overflow-hidden flex bg-slate-200">
+                            {row.taxableUsd > 0 && (
+                              <div
+                                className="bg-slate-600 h-full"
+                                style={{ width: `${(row.taxableUsd / Math.max(row.amountUsd, 1)) * 100}%` }}
+                              />
+                            )}
+                            {row.trad401kUsd > 0 && (
+                              <div
+                                className="bg-orange-500 h-full"
+                                style={{ width: `${(row.trad401kUsd / Math.max(row.amountUsd, 1)) * 100}%` }}
+                              />
+                            )}
+                            {row.rothUsd > 0 && (
+                              <div
+                                className="bg-violet-600 h-full"
+                                style={{ width: `${(row.rothUsd / Math.max(row.amountUsd, 1)) * 100}%` }}
+                              />
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1 text-[10px] num leading-tight">
+                            {row.trad401kUsd > 0 && (
+                              <span className="px-1 py-0.5 rounded bg-orange-50 text-orange-800 font-semibold">
+                                401k {fmtUsd(row.trad401kUsd, true)}
+                              </span>
+                            )}
+                            {row.rothUsd > 0 && (
+                              <span className="px-1 py-0.5 rounded bg-violet-50 text-violet-800 font-semibold">
+                                Roth {fmtUsd(row.rothUsd, true)}
+                              </span>
+                            )}
+                            {row.taxableUsd > 0 && (
+                              <span className="px-1 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
+                                普通 {fmtUsd(row.taxableUsd, true)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-muted truncate num">
+                          {row.short} · {row.annualCashDivUsd > 0 ? `息 ${fmtUsd(row.annualCashDivUsd, true)}` : '零分红'}
+                        </div>
+                      )}
                     </div>
                   )
                 })}
