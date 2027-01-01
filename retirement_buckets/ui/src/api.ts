@@ -10,7 +10,19 @@ async function postJSON<T>(url: string, body: Record<string, unknown>): Promise<
     let msg = `请求失败 (${res.status})`
     try {
       const err = await res.json()
-      msg = err.detail || msg
+      const d = err?.detail
+      if (typeof d === 'string' && d.trim()) {
+        msg = d
+      } else if (Array.isArray(d)) {
+        msg = d
+          .map((item: any) => {
+            const loc = Array.isArray(item?.loc) ? item.loc.slice(1).join('.') : ''
+            return loc ? `${loc}: ${item?.msg || JSON.stringify(item)}` : item?.msg || JSON.stringify(item)
+          })
+          .join('；')
+      } else if (d && typeof d === 'object') {
+        msg = JSON.stringify(d)
+      }
     } catch {}
     throw new Error(msg)
   }

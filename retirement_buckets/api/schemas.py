@@ -21,8 +21,8 @@ class PlanAnalyzeRequest(BaseModel):
 class CustomBucketRequest(PlanAnalyzeRequest):
     name: str = "我的自定义双桶方案"
     mode: str = "two_bucket"               # "two_bucket" | "annual_rebal"
-    b1_init_share: float = Field(default=0.70, ge=0.20, le=1.00)
-    refill_target_yrs: float = Field(default=5.0, ge=2.0, le=12.0)
+    b1_init_share: float = Field(default=0.70, ge=0.0, le=1.00)
+    refill_target_yrs: float = Field(default=5.0, ge=0.0, le=15.0)
     b1_weights: dict[str, float] = Field(default_factory=lambda: {"QQQ": 0.50, "BRK-B": 0.50})
     b2_weights: dict[str, float] = Field(default_factory=lambda: {"GLD": 0.40, "SCHD": 0.30, "SGOV": 0.30})
 
@@ -33,17 +33,17 @@ class AutoOptimizeRequest(PlanAnalyzeRequest):
     allow_brk: bool = True
     allow_qqqi: bool = True
     mode: str = "auto"                     # "auto" (compares two_bucket & annual_rebal) | "two_bucket" | "annual_rebal"
-    max_single_weight: float = Field(default=0.25, ge=0.15, le=0.75)
+    max_single_weight: float = Field(default=0.25, ge=0.10, le=1.00)
     allowed_tickers: list[str] | None = None
 
 
 class SurplusCagrRequest(PlanAnalyzeRequest):
-    base_min_multiple: float = Field(ge=4.0, le=65.0)
+    base_min_multiple: float = Field(ge=2.0, le=80.0)
     base_mode: str = "two_bucket"
-    base_b1_init_share: float = Field(default=0.70, ge=0.20, le=1.00)
-    base_refill_target_yrs: float = Field(default=5.0, ge=2.0, le=12.0)
+    base_b1_init_share: float = Field(default=0.70, ge=0.0, le=1.00)
+    base_refill_target_yrs: float = Field(default=5.0, ge=0.0, le=15.0)
     base_b1_weights: dict[str, float]
     base_b2_weights: dict[str, float]
-    actual_capital_usd: float = Field(ge=100_000.0, le=500_000_000.0)
+    actual_capital_usd: float = Field(ge=50_000.0, le=500_000_000.0)
     allowed_tickers: list[str] | None = None
-    surplus_max_single: float = Field(default=0.35, ge=0.20, le=1.00)
+    surplus_max_single: float = Field(default=0.35, ge=0.10, le=1.00)

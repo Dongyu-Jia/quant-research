@@ -5,6 +5,7 @@ import {
   Briefcase,
   Compass,
   CopyPlus,
+  ExternalLink,
   FlaskConical,
   KeyRound,
   Landmark,
@@ -57,6 +58,7 @@ import type {
 } from './types'
 
 type SuiteId = 'wealth' | 'retirement' | 'tax'
+type RetirementSubView = 'planner' | 'passport'
 type TabId = 'universe' | 'risk' | 'mu' | 'solver' | 'backtest' | 'execution' | 'playground'
 
 const DEFAULT_TICKERS = [
@@ -83,9 +85,23 @@ export default function App() {
     }
     return 'wealth'
   })
+  const [retirementSubView, setRetirementSubView] = useState<RetirementSubView>(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('view') === 'passport' ? 'passport' : 'planner'
+    }
+    return 'planner'
+  })
   const [retirementMounted, setRetirementMounted] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
-      return new URLSearchParams(window.location.search).get('suite') === 'retirement'
+      const sp = new URLSearchParams(window.location.search)
+      return sp.get('suite') === 'retirement' && sp.get('view') !== 'passport'
+    }
+    return false
+  })
+  const [passportMounted, setPassportMounted] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search)
+      return sp.get('suite') === 'retirement' && sp.get('view') === 'passport'
     }
     return false
   })
@@ -96,14 +112,28 @@ export default function App() {
     return false
   })
 
-  const switchSuite = (next: SuiteId) => {
+  const switchSuite = (next: SuiteId, nextRetView?: RetirementSubView) => {
     setSuite(next)
-    if (next === 'retirement') setRetirementMounted(true)
+    const effectiveView = nextRetView ?? retirementSubView
+    if (next === 'retirement') {
+      if (nextRetView) setRetirementSubView(nextRetView)
+      if (effectiveView === 'passport') setPassportMounted(true)
+      else setRetirementMounted(true)
+    }
     if (next === 'tax') setTaxMounted(true)
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href)
-      if (next === 'retirement' || next === 'tax') url.searchParams.set('suite', next)
-      else url.searchParams.delete('suite')
+      if (next === 'retirement') {
+        url.searchParams.set('suite', 'retirement')
+        if (effectiveView === 'passport') url.searchParams.set('view', 'passport')
+        else url.searchParams.delete('view')
+      } else if (next === 'tax') {
+        url.searchParams.set('suite', 'tax')
+        url.searchParams.delete('view')
+      } else {
+        url.searchParams.delete('suite')
+        url.searchParams.delete('view')
+      }
       window.history.replaceState({}, '', url.toString())
     }
   }
@@ -1036,24 +1066,32 @@ export default function App() {
         </div>
 
         <div className="order-2 md:order-3 flex items-center gap-2.5 shrink-0">
-          <a
-            href="/mobile/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-semibold transition-colors shadow-sm whitespace-nowrap"
-            title="打开适合手机与朋友圈传播的动画趣味版：退休护照"
+          <button
+            type="button"
+            onClick={() => {
+              switchSuite('retirement', 'passport')
+              setMobileNavOpen(false)
+            }}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors shadow-sm whitespace-nowrap ${
+              suite === 'retirement' && retirementSubView === 'passport'
+                ? 'bg-rose-500 text-white ring-1 ring-rose-300'
+                : 'bg-rose-600/90 hover:bg-rose-500 text-white'
+            }`}
+            title="在「退休永续」内打开全球41城互动退休护照"
           >
             <span>🛂</span>
             <span>退休护照</span>
-            <span className="hidden sm:inline text-[10px] text-rose-100 font-normal">手机版</span>
-          </a>
+            <span className="hidden sm:inline text-[10px] text-rose-100 font-normal">互动版</span>
+          </button>
           <div className="hidden xl:flex items-center gap-2 text-[11px] text-slate-400">
             {suite === 'wealth' ? (
               <span>估值引擎 · 协方差去噪 · 凯利求解 · 实盘执行</span>
             ) : suite === 'retirement' ? (
-              <span>最小本金双轨寻优 · 分红优先双桶 · 超额纯 CAGR</span>
+              retirementSubView === 'passport'
+                ? <span>全球 41 城退休护照 · 30 秒生成朋友圈海报</span>
+                : <span>最小本金双轨寻优 · 分红优先双桶 · 超额纯 CAGR</span>
             ) : (
-              <span>美国联邦+10州税 · 卖股凑费 · ACA 400% 断崖雷达</span>
+              <span>美国联邦+10州税 · 401k/Roth分账 · ACA 400% 断崖雷达</span>
             )}
           </div>
         </div>
@@ -1069,14 +1107,82 @@ export default function App() {
         </div>
       )}
 
-      {/* Pillar 2: 退休永续 · Retirement Forever (kept alive once visited for 0ms instant switching) */}
-      {retirementMounted && (
+      {/* Pillar 2: 退休永续 · Retirement Forever (专业双桶测算 + 退休护照全球41城互动版) */}
+      {(retirementMounted || passportMounted || suite === 'retirement') && (
         <div className={suite === 'retirement' ? 'flex-1 flex flex-col min-w-0' : 'hidden'}>
-          <iframe
-            src="/retirement/?embedded=1"
-            title="退休永续 · Retirement Forever"
-            className="w-full flex-1 border-0 bg-[#FAF9F6] min-h-[calc(100dvh-5.6rem)] md:min-h-[calc(100dvh-3rem)]"
-          />
+          {/* Sub-mode switcher inside 退休永续 */}
+          <div className="bg-surface border-b border-slate-200 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200/80 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => switchSuite('retirement', 'planner')}
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+                  retirementSubView === 'planner'
+                    ? 'bg-teal-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-ink hover:bg-white/70'
+                }`}
+              >
+                <span>📊 专业双桶测算</span>
+                <span className={`hidden md:inline text-[10px] font-normal ${retirementSubView === 'planner' ? 'text-teal-100' : 'text-slate-400'}`}>
+                  27年历史回测 · 最小本金
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchSuite('retirement', 'passport')}
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
+                  retirementSubView === 'passport'
+                    ? 'bg-rose-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-ink hover:bg-white/70'
+                }`}
+              >
+                <span>🛂 退休护照</span>
+                <span className={`hidden md:inline text-[10px] font-normal ${retirementSubView === 'passport' ? 'text-rose-100' : 'text-slate-400'}`}>
+                  全球41城互动 · 分享海报
+                </span>
+              </button>
+            </div>
+
+            <a
+              href={retirementSubView === 'passport' ? '/mobile/' : '/retirement/'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-muted hover:text-ink px-2 py-1 rounded border border-slate-200 bg-canvas hover:bg-subtle transition-colors"
+            >
+              <span>新窗口全屏打开</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+
+          {/* Sub-view 1: Professional Two-Bucket Retirement Planner */}
+          {retirementMounted && (
+            <div className={retirementSubView === 'planner' ? 'flex-1 flex flex-col min-w-0' : 'hidden'}>
+              <iframe
+                src="/retirement/?embedded=1"
+                title="退休永续 · 专业双桶测算"
+                className="w-full flex-1 border-0 bg-[#FAF9F6] min-h-[calc(100dvh-8.8rem)] md:min-h-[calc(100dvh-6.2rem)]"
+              />
+            </div>
+          )}
+
+          {/* Sub-view 2: Retirement Passport (Global 41-City Interactive Experience) */}
+          {passportMounted && (
+            <div
+              className={
+                retirementSubView === 'passport'
+                  ? 'flex-1 flex flex-col items-center justify-center bg-[#090D16] md:py-5 md:px-4 min-h-[calc(100dvh-8.8rem)] md:min-h-[calc(100dvh-6.2rem)]'
+                  : 'hidden'
+              }
+            >
+              <div className="w-full flex-1 md:flex-none md:w-[430px] md:h-[min(860px,calc(100dvh-8.2rem))] md:rounded-[28px] md:border-[6px] md:border-slate-700/80 md:shadow-2xl overflow-hidden bg-[#090D16] flex flex-col">
+                <iframe
+                  src="/mobile/"
+                  title="退休护照 · 全球41城互动"
+                  className="w-full flex-1 border-0 bg-[#090D16] min-h-[calc(100dvh-8.8rem)] md:min-h-0"
+                />
+              </div>
+            </div>
+          )}
         </div>
       )}
 
