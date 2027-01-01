@@ -99,147 +99,144 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
         ctx.fillRect(0, 0, W, H)
       }
 
-      // Editorial cinematic scrim over lower edge & upper edge (leave center wide open for artwork)
+      // Light editorial scrim leaving center & artwork bright and vibrant
       const scrim = ctx.createLinearGradient(0, 0, 0, H)
-      scrim.addColorStop(0, 'rgba(9, 13, 22, 0.54)')
-      scrim.addColorStop(0.28, 'rgba(9, 13, 22, 0.12)')
-      scrim.addColorStop(0.58, 'rgba(9, 13, 22, 0.24)')
-      scrim.addColorStop(0.74, 'rgba(9, 13, 22, 0.78)')
-      scrim.addColorStop(1, 'rgba(9, 13, 22, 0.94)')
+      scrim.addColorStop(0, 'rgba(9, 13, 22, 0.46)')
+      scrim.addColorStop(0.24, 'rgba(9, 13, 22, 0.08)')
+      scrim.addColorStop(0.64, 'rgba(9, 13, 22, 0.12)')
+      scrim.addColorStop(0.82, 'rgba(9, 13, 22, 0.48)')
+      scrim.addColorStop(1, 'rgba(9, 13, 22, 0.68)')
       ctx.fillStyle = scrim
       ctx.fillRect(0, 0, W, H)
 
-      // Top passport pill (zero wealth-tier leakage)
-      ctx.fillStyle = 'rgba(255,255,255,0.18)'
-      roundRect(ctx, 56, 54, 380, 56, 28)
+      // Top passport pill (borderless translucent glass, zero wealth-tier leakage)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)'
+      roundRect(ctx, 56, 54, 340, 50, 25)
       ctx.fill()
-      ctx.strokeStyle = 'rgba(255,255,255,0.35)'
-      ctx.lineWidth = 2
-      ctx.stroke()
       ctx.fillStyle = '#FFFFFF'
-      ctx.font = 'bold 26px "PingFang SC", sans-serif'
-      ctx.fillText(`🛂 退休护照 · ${country.flag} ${city.name}`, 84, 91, 330)
+      ctx.font = 'bold 24px "PingFang SC", sans-serif'
+      ctx.fillText(`🛂 退休护照 · ${country.flag} ${city.name}`, 80, 88, 292)
 
-      // Passport stamp top right
+      // Subtle passport stamp top right
       ctx.save()
-      ctx.translate(762, 118)
-      ctx.rotate(-0.12)
-      ctx.strokeStyle = '#FB7185'
-      ctx.lineWidth = 5
-      roundRect(ctx, -96, -42, 192, 84, 16)
+      ctx.translate(766, 110)
+      ctx.rotate(-0.11)
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.72)'
+      ctx.lineWidth = 3
+      roundRect(ctx, -86, -36, 172, 72, 14)
       ctx.stroke()
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.55)'
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.32)'
       ctx.fill()
       ctx.fillStyle = '#FDA4AF'
-      ctx.font = '900 28px "PingFang SC", sans-serif'
+      ctx.font = '900 25px "PingFang SC", sans-serif'
       ctx.textAlign = 'center'
-      ctx.fillText(city.stampCode, 0, -4)
-      ctx.font = 'bold 20px "PingFang SC", sans-serif'
-      ctx.fillText('退休宣言', 0, 28)
+      ctx.fillText(city.stampCode, 0, -3)
+      ctx.font = 'bold 18px "PingFang SC", sans-serif'
+      ctx.fillText('退休宣言', 0, 24)
       ctx.restore()
       ctx.textAlign = 'left'
 
-      // First-person viral declaration directly over sky (privacy-first: destination + holdings only, zero personal amounts)
-      ctx.shadowColor = 'rgba(0,0,0,0.5)'
+      // First-person viral declaration directly over sky (privacy-first: destination + holdings only)
+      ctx.shadowColor = 'rgba(0,0,0,0.52)'
       ctx.shadowBlur = 18
       ctx.fillStyle = '#FDE68A'
-      ctx.font = 'bold 30px "PingFang SC", sans-serif'
-      ctx.fillText('AGI 来了，我已经选好退休目的地：', 56, 198)
-      ctx.fillStyle = '#FFFFFF'
-      ctx.font = '900 72px "PingFang SC", sans-serif'
-      ctx.fillText(`我要在 ${country.flag} ${city.name} 退休`, 56, 286)
       ctx.font = 'bold 28px "PingFang SC", sans-serif'
+      ctx.fillText('AGI 来了，我已经选好退休目的地：', 56, 192)
+      ctx.fillStyle = '#FFFFFF'
+      ctx.font = '900 68px "PingFang SC", sans-serif'
+      ctx.fillText(`我要在 ${country.flag} ${city.name} 退休`, 56, 276)
+      ctx.font = 'bold 26px "PingFang SC", sans-serif'
       ctx.fillStyle = '#6EE7B7'
-      ctx.fillText(`✨ ${city.poeticLine}`, 56, 344, 788)
+      ctx.fillText(`✨ ${city.poeticLine}`, 56, 330, 788)
       ctx.shadowBlur = 0
 
-      // Bottom-anchored frosted glass Portfolio Holdings Card (maximizes open scenic artwork space!)
+      // Compact, translucent, borderless bottom Portfolio Holdings Card (maximizes scenic artwork!)
       const topAssets = Object.entries(effectiveWeights)
         .filter(([, w]) => w >= 0.005)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 8)
       const hasBdcTop = topAssets.some(([tk]) => tk === 'BDC_TOP')
       const rowsCount = Math.ceil(topAssets.length / 2)
-      const rowStep = rowsCount <= 3 ? 72 : 62
-      const pillH = rowsCount <= 3 ? 60 : 52
-      const bannerH = 132
-      const bannerY = H - 48 - bannerH
-      const cardH = 136 + rowsCount * rowStep + (hasBdcTop ? 36 : 10)
-      const cardY = bannerY - 22 - cardH
+      const rowStep = rowsCount <= 3 ? 56 : 50
+      const pillH = rowsCount <= 3 ? 46 : 42
+      const boxX = 68
+      const boxW = 764
+      const bannerH = 96
+      const bannerY = H - 38 - bannerH
+      const cardH = 82 + rowsCount * rowStep + (hasBdcTop ? 28 : 8)
+      const cardY = bannerY - 16 - cardH
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.76)'
-      roundRect(ctx, 52, cardY, 796, cardH, 34)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.44)'
+      roundRect(ctx, boxX, cardY, boxW, cardH, 26)
       ctx.fill()
-      ctx.strokeStyle = 'rgba(255,255,255,0.22)'
-      ctx.lineWidth = 2
-      ctx.stroke()
 
+      ctx.shadowColor = 'rgba(0,0,0,0.45)'
+      ctx.shadowBlur = 8
       ctx.fillStyle = '#FFFFFF'
-      ctx.font = '900 32px "PingFang SC", sans-serif'
-      ctx.fillText('🧺 我的永续退休持仓配方', 92, cardY + 56)
+      ctx.font = '900 26px "PingFang SC", sans-serif'
+      ctx.fillText('🧺 我的永续退休持仓配方', boxX + 28, cardY + 46)
+      ctx.shadowBlur = 0
 
-      ctx.fillStyle = '#CBD5E1'
-      ctx.font = 'bold 23px "PingFang SC", sans-serif'
-      ctx.fillText('按比例配置，穿越牛熊持续复利生息', 92, cardY + 94, 716)
-
+      const pillGap = 14
+      const pillW = (boxW - 56 - pillGap) / 2
       topAssets.forEach(([tk, w], idx) => {
         const col = idx % 2
         const row = Math.floor(idx / 2)
-        const x = 86 + col * 372
-        const y = cardY + 120 + row * rowStep
+        const x = boxX + 28 + col * (pillW + pillGap)
+        const y = cardY + 66 + row * rowStep
         const info = ASSET_FRIENDLY[tk]
-        ctx.fillStyle = 'rgba(255,255,255,0.12)'
-        roundRect(ctx, x, y, 356, pillH, 18)
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.11)'
+        roundRect(ctx, x, y, pillW, pillH, 14)
         ctx.fill()
         ctx.fillStyle = '#FFFFFF'
-        ctx.font = 'bold 24px "PingFang SC", sans-serif'
+        ctx.font = 'bold 21px "PingFang SC", sans-serif'
         ctx.fillText(
           `${info?.emoji || '📦'} ${info?.short || tk}`,
-          x + 18,
-          y + Math.round(pillH * 0.64),
-          240
+          x + 14,
+          y + Math.round(pillH * 0.65),
+          pillW - 86
         )
         ctx.fillStyle = info?.color || '#34D399'
-        ctx.font = '900 28px "PingFang SC", sans-serif'
+        ctx.font = '900 24px "PingFang SC", sans-serif'
         ctx.textAlign = 'right'
-        ctx.fillText(`${Math.round(w * 100)}%`, x + 338, y + Math.round(pillH * 0.65))
+        ctx.fillText(`${Math.round(w * 100)}%`, x + pillW - 14, y + Math.round(pillH * 0.66))
         ctx.textAlign = 'left'
       })
 
       if (hasBdcTop) {
-        ctx.fillStyle = '#94A3B8'
-        ctx.font = 'bold 20px "PingFang SC", sans-serif'
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.82)'
+        ctx.font = 'bold 17px "PingFang SC", sans-serif'
         ctx.fillText(
           '注：5大BDC = ARCC / MAIN / OBDC / HTGC / CSWC',
-          92,
-          cardY + cardH - 20
+          boxX + 28,
+          cardY + cardH - 14
         )
       }
 
-      // Backtest compounding highlight banner anchored cleanly near bottom edge
-      ctx.fillStyle = 'rgba(99, 102, 241, 0.34)'
-      roundRect(ctx, 52, bannerY, 796, bannerH, 28)
+      // Compact borderless translucent backtest highlight banner
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.46)'
+      roundRect(ctx, boxX, bannerY, boxW, bannerH, 22)
       ctx.fill()
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)'
-      ctx.lineWidth = 2
-      ctx.stroke()
 
+      ctx.shadowColor = 'rgba(0,0,0,0.45)'
+      ctx.shadowBlur = 8
       ctx.fillStyle = '#FDE047'
-      ctx.font = '900 36px "PingFang SC", sans-serif'
+      ctx.font = '900 30px "PingFang SC", sans-serif'
       ctx.fillText(
         `领完生活费后仍年化 +${(blendedCagr * 100).toFixed(1)}%`,
-        88,
-        bannerY + 58,
-        724
+        boxX + 28,
+        bannerY + 44,
+        boxW - 56
       )
-      ctx.fillStyle = '#E2E8F0'
-      ctx.font = 'bold 24px "PingFang SC", sans-serif'
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.92)'
+      ctx.font = 'bold 20px "PingFang SC", sans-serif'
       ctx.fillText(
         '2000–2026 历史回测：穿越三次大股灾 · 18/18 周期全扛住',
-        88,
-        bannerY + 104,
-        724
+        boxX + 28,
+        bannerY + 78,
+        boxW - 56
       )
+      ctx.shadowBlur = 0
 
       setDataUrl(canvas.toDataURL('image/png'))
     }
