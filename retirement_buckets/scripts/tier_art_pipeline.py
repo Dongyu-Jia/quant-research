@@ -167,6 +167,14 @@ def cmd_next_card_sheets() -> None:
     print(json.dumps(missing, ensure_ascii=False, indent=2))
 
 
+def _encode_webp(tmp_png: Path, dst_webp: Path, quality: int = 82) -> None:
+    subprocess.run(
+        ["cwebp", "-quiet", "-q", str(quality), str(tmp_png), "-o", str(dst_webp)],
+        check=True,
+    )
+    tmp_png.unlink(missing_ok=True)
+
+
 def cmd_slice_card_sheet(cat: str, src_path: str) -> None:
     """Slice a 5-band vertical sheet into 5 clean small 360x180 WebP thumbnails (`card_{cat}_l1..l5.webp`)."""
     src = Path(src_path)
@@ -189,14 +197,15 @@ def cmd_slice_card_sheet(cat: str, src_path: str) -> None:
     ).strip()
     w, h = [int(x) for x in probe.split("x")]
     band_h = h / 5.0
-    # Trim 7% off top & bottom of each band to cleanly avoid any divider seam
-    pad_y = max(4, int(band_h * 0.07))
+    # Trim 6% off top & bottom of each band to cleanly avoid any divider seam
+    pad_y = max(4, int(band_h * 0.06))
     crop_h = max(32, int(band_h - 2 * pad_y))
     crop_w = int(w * 0.96)
     crop_x = int(w * 0.02)
     for idx in range(5):
         y0 = int(round(idx * band_h)) + pad_y
         dst = SCENES_DIR / f"card_{cat}_l{idx + 1}.webp"
+        tmp_png = Path(f"/tmp/card_{cat}_l{idx + 1}.png")
         subprocess.run(
             [
                 "ffmpeg",
@@ -207,14 +216,11 @@ def cmd_slice_card_sheet(cat: str, src_path: str) -> None:
                 str(src),
                 "-vf",
                 f"crop={crop_w}:{crop_h}:{crop_x}:{y0},scale=360:180:force_original_aspect_ratio=increase,crop=360:180",
-                "-c:v",
-                "libwebp",
-                "-quality",
-                "80",
-                str(dst),
+                str(tmp_png),
             ],
             check=True,
         )
+        _encode_webp(tmp_png, dst, quality=80)
         print(f"SAVED {dst} ({dst.stat().st_size} bytes, md5={md5_file(dst)})")
 
 
@@ -289,7 +295,8 @@ def cmd_convert(city: str, tier: str, src_path: str) -> None:
     if not src.exists():
         raise FileNotFoundError(f"Source image not found: {src}")
     dst = SCENES_DIR / f"ct_{city}_{tier}.webp"
-    # Center-crop & scale cleanly to 720x1280 9:16 WebP using ffmpeg (zero Python PIL dependency)
+    tmp_png = Path(f"/tmp/ct_{city}_{tier}.png")
+    # Center-crop & scale cleanly to 720x1280 9:16 via ffmpeg + cwebp
     subprocess.run(
         [
             "ffmpeg",
@@ -300,14 +307,11 @@ def cmd_convert(city: str, tier: str, src_path: str) -> None:
             str(src),
             "-vf",
             "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280",
-            "-c:v",
-            "libwebp",
-            "-quality",
-            "82",
-            str(dst),
+            str(tmp_png),
         ],
         check=True,
     )
+    _encode_webp(tmp_png, dst, quality=82)
     print(f"SAVED {dst} ({dst.stat().st_size} bytes, md5={md5_file(dst)})")
 
 

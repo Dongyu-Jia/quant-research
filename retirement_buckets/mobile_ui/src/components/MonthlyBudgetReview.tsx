@@ -14,6 +14,62 @@ import {
 } from '../data/worldConfig'
 import { ThumbOnlySlider } from './ThumbOnlySlider'
 
+const VISUAL_ART_KEYS = new Set<BudgetCategoryKey>([
+  'housing',
+  'food',
+  'transport',
+  'healthcare',
+  'leisure',
+])
+
+const DYNAMIC_CARD_COPY: Record<
+  BudgetCategoryKey,
+  Record<1 | 2 | 3 | 4 | 5, { headline: string; detail: string }>
+> = {
+  housing: {
+    1: { headline: '极简小窝', detail: '温馨阳光单间公寓，轻装上阵把预算留给自由' },
+    2: { headline: '舒适一居', detail: '暖木客厅配绿植飘窗，自在惬意的日常小家' },
+    3: { headline: '阳光两居', detail: '好地段宽敞景观两居室，大阳台视野开阔' },
+    4: { headline: '落日大宅', detail: '核心景观大平层或花园小墅，推窗尽揽城市晚霞' },
+    5: { headline: '云端顶豪', detail: '一线海景/悬崖玻璃庄园，配无边泳池与管家维护' },
+  },
+  food: {
+    1: { headline: '人间烟火', detail: '菜场买菜下厨 + 巷口热腾腾地道面馆小吃' },
+    2: { headline: '丰盛家常', detail: '每日新鲜果蔬三菜一汤 + 周末下馆子改善伙食' },
+    3: { headline: '精致松弛', detail: '品质超市自由 + 手冲咖啡早午餐与日料常吃' },
+    4: { headline: '格调饕餮', detail: '海景/景观餐厅牛排红酒，落日大餐随心点' },
+    5: { headline: '米其林私宴', detail: '高端主厨定制、名庄香槟与星光天际线晚宴' },
+  },
+  transport: {
+    1: { headline: '轻便慢行', detail: '林荫小电驴与步行骑行，慢享家门口烟火生活' },
+    2: { headline: '轨道高效', detail: '干净现代地铁轻轨为主 + 偶尔网约车直达' },
+    3: { headline: '自驾自由', detail: '舒适家用 SUV 沿海/郊野自驾，随时说走就走' },
+    4: { headline: '豪华座驾', detail: '优雅高端轿跑自驾 + 跨城商旅高频飞行' },
+    5: { headline: '云端礼宾', detail: '头等舱/私人公务机出行 + 专属司机与码头座驾' },
+  },
+  healthcare: {
+    1: { headline: '基础兜底', detail: '本地医保与社区诊所常规门诊，踏实稳健防护' },
+    2: { headline: '安心体检', detail: '现代综合医院年度全套深度体检 + 商业补充医疗' },
+    3: { headline: '私立舒享', detail: '高端私立健康诊所免排队 + 齿科与慢病精细管理' },
+    4: { headline: '康养会所', detail: '度假风私人健康庭院 + 国际医疗直付绿通' },
+    5: { headline: '顶配长寿', detail: '瑞士级私人医生团队 + 全球抗衰与顶级康养庄园' },
+  },
+  leisure: {
+    1: { headline: '清欢独处', detail: '街角独立书店、冰美式与公园树荫慢走' },
+    2: { headline: '活力日常', detail: '阳光瑜伽健身 + 周末湖畔露营与周边短途游' },
+    3: { headline: '海岛慢游', detail: '精品度假泳池酒店 + 每年数次跨国旅居放空' },
+    4: { headline: '精英雅趣', detail: '滨海高尔夫、雪山木屋滑雪与四季深度环游' },
+    5: { headline: '游艇奢旅', detail: '私人超级游艇驰骋翡翠海湾，香槟落日环球漫游' },
+  },
+  eduReserve: {
+    1: { headline: '应急小金库', detail: '基础家电换新、人情往来与突发小额应急储备' },
+    2: { headline: '稳健备用金', detail: '家庭年度备用金 + 自我学习课程与数码升级' },
+    3: { headline: '从容成长金', detail: '充裕教育进修预算 + 父母孝亲与应急缓冲池' },
+    4: { headline: '精英储备池', detail: '国际教育/兴趣深造 + 大额家庭保障与礼赠预算' },
+    5: { headline: '家族传世库', detail: '顶配教育基金、艺术收藏与家族慈善长远储备' },
+  },
+}
+
 interface MonthlyBudgetReviewProps {
   country: CountrySpec
   city: CitySpec
@@ -225,28 +281,30 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
             const modified = !isBuyHousingRow && Math.abs(it.scale - 1.0) > 0.01
             const isZero = !isBuyHousingRow && it.scale <= 0.01
 
-            // Dynamic right-side card image (5 categories × 5 visual upgrade tiers l1..l5, shared across cities)
-            const hasCardArt =
-              it.key === 'housing' ||
-              it.key === 'food' ||
-              it.key === 'transport' ||
-              it.key === 'healthcare' ||
-              it.key === 'leisure'
+            // Consistent 5-tier card image & description mapping:
+            // x1 平民 defaults -> L1, x2 小康 -> L3, x35 小阀 -> L4, x7 大富豪 -> L5;
+            // dragging down smoothly steps all the way to L1, dragging up steps all the way to L5!
+            const hasCardArt = VISUAL_ART_KEYS.has(it.key)
             const effectiveScale = isBuyHousingRow ? homePriceScale : it.scale
-            const tierAnchor =
-              tier.id === 'x1' ? 0.55 : tier.id === 'x2' ? 1.0 : tier.id === 'x35' ? 1.45 : 1.9
-            const visualScore = tierAnchor + (effectiveScale - 1.0) * 1.45
-            const artLevel =
-              visualScore < 0.55
-                ? 'l1'
-                : visualScore < 0.92
-                ? 'l2'
-                : visualScore < 1.32
-                ? 'l3'
-                : visualScore < 1.75
-                ? 'l4'
-                : 'l5'
-            const cardArtSrc = hasCardArt ? `./scenes/card_${it.key}_${artLevel}.webp` : ''
+            const tierBaseLevel =
+              tier.id === 'x1' ? 1 : tier.id === 'x2' ? 3 : tier.id === 'x35' ? 4 : 5
+            const rawLevel =
+              effectiveScale < 1.0
+                ? 1 + (tierBaseLevel - 1) * Math.max(0, effectiveScale)
+                : tierBaseLevel +
+                  (5 - tierBaseLevel) * Math.min(1, (effectiveScale - 1.0) / 1.35)
+            const clampedLevel = Math.max(
+              1,
+              Math.min(5, Math.round(rawLevel))
+            ) as 1 | 2 | 3 | 4 | 5
+            const cardArtSrc = hasCardArt ? `./scenes/card_${it.key}_l${clampedLevel}.webp` : ''
+            const useDynamicCopy = clampedLevel !== tierBaseLevel
+            const activeHeadline = useDynamicCopy
+              ? DYNAMIC_CARD_COPY[it.key][clampedLevel].headline
+              : it.headline
+            const activeDetail = useDynamicCopy
+              ? DYNAMIC_CARD_COPY[it.key][clampedLevel].detail
+              : it.detail
 
             return (
               <div
@@ -318,9 +376,9 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
                     <span className="text-slate-400">已调为 0（暂无需此项支出）</span>
                   ) : (
                     <>
-                      <span className="font-bold text-amber-200">{it.headline}</span>
+                      <span className="font-bold text-amber-200">{activeHeadline}</span>
                       <span className="text-slate-300"> · </span>
-                      <span>{it.detail}</span>
+                      <span>{activeDetail}</span>
                       {isBuyHousingRow && (
                         <div className="text-[10px] text-sky-200/95 mt-0.5 num">
                           由上方房价 {formatMoney(plan.homePriceUsd, currency)} 自动推算：房产税{' '}
