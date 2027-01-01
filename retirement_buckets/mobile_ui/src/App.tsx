@@ -10,7 +10,10 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
+import { ambientMusic } from './utils/ambientMusic'
 import { AnnualPayoutChart, type AnnualLedgerCompact } from './components/AnnualPayoutChart'
 import { AnnualWithdrawalChart } from './components/AnnualWithdrawalChart'
 import { ImmersiveStage } from './components/ImmersiveStage'
@@ -184,7 +187,14 @@ export default function App() {
   const [showBudgetSlider, setShowBudgetSlider] = useState<boolean>(false)
   const [showTechNote, setShowTechNote] = useState<boolean>(false)
   const [backtestMode, setBacktestMode] = useState<'nominal' | 'npv'>('nominal')
+  const [musicOn, setMusicOn] = useState<boolean>(false)
   const [shareOpen, setShareOpen] = useState<boolean>(false)
+
+  useEffect(() => {
+    return () => {
+      ambientMusic.stop(false)
+    }
+  }, [])
 
   const totalCityCount = useMemo(
     () => COUNTRIES.reduce((sum, c) => sum + c.cities.length, 0),
@@ -528,28 +538,44 @@ export default function App() {
               </button>
             </div>
 
-            {step > 0 && (
-              <div className="inline-flex rounded-full bg-black/40 backdrop-blur-md border border-white/20 p-0.5 text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => setCurrency('CNY')}
-                  className={`px-2.5 py-0.5 rounded-full transition-all ${
-                    currency === 'CNY' ? 'bg-white text-slate-950' : 'text-white/80'
-                  }`}
-                >
-                  ¥
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrency('USD')}
-                  className={`px-2.5 py-0.5 rounded-full transition-all ${
-                    currency === 'USD' ? 'bg-white text-slate-950' : 'text-white/80'
-                  }`}
-                >
-                  $
-                </button>
-              </div>
-            )}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMusicOn(ambientMusic.toggle())}
+                aria-label={musicOn ? '关闭轻音乐' : '开启轻音乐'}
+                className={`inline-flex items-center gap-1 rounded-full backdrop-blur-md border px-2.5 py-1 text-[11px] font-bold transition-all active:scale-95 ${
+                  musicOn
+                    ? 'bg-emerald-500/28 border-emerald-300/45 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                    : 'bg-black/38 border-white/20 text-white/80 hover:text-white'
+                }`}
+              >
+                {musicOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                <span>{musicOn ? '轻音乐' : '静音'}</span>
+              </button>
+
+              {step > 0 && (
+                <div className="inline-flex rounded-full bg-black/40 backdrop-blur-md border border-white/20 p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setCurrency('CNY')}
+                    className={`px-2.5 py-0.5 rounded-full transition-all ${
+                      currency === 'CNY' ? 'bg-white text-slate-950' : 'text-white/80'
+                    }`}
+                  >
+                    ¥
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrency('USD')}
+                    className={`px-2.5 py-0.5 rounded-full transition-all ${
+                      currency === 'USD' ? 'bg-white text-slate-950' : 'text-white/80'
+                    }`}
+                  >
+                    $
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -605,6 +631,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
+                    if (ambientMusic.start(false)) setMusicOn(true)
                     setStep(1)
                     setOpenDropdown('country')
                   }}
