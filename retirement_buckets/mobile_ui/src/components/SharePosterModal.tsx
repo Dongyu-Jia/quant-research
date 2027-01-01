@@ -213,7 +213,7 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
         ctx.fillStyle = '#94A3B8'
         ctx.font = 'bold 20px "PingFang SC", sans-serif'
         ctx.fillText(
-          '注：3大BDC = ARCC 55% / MAIN 24% / OBDC 21%',
+          '注：3大内管BDC = MAIN 55% / HTGC 30% / CSWC 15%',
           92,
           cardY + cardH - 22
         )

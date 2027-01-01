@@ -38,11 +38,11 @@ export interface BdcHoldingSpec {
   role: string
 }
 
-/** Exact Top-3 US Blue-Chip BDC Constituents (re-normalized by market cap, ~$23.6B total) */
+/** Exact Top-3 US Internally Managed Blue-Chip BDCs (zero external advisor fees, ~$10.1B total mcap) */
 export const BDC_TOP_HOLDINGS: BdcHoldingSpec[] = [
-  { ticker: 'ARCC', name: 'Ares Capital', weight: 0.55, role: '全美第一大蓝筹 BDC，穿越 2008 周期' },
-  { ticker: 'MAIN', name: 'Main Street', weight: 0.24, role: '月度派息优等生，长期跑赢大盘' },
-  { ticker: 'OBDC', name: 'Blue Owl', weight: 0.21, role: '大型私募直贷龙头，高现金覆盖' },
+  { ticker: 'MAIN', name: 'Main Street', weight: 0.55, role: '全美最大内部管理 BDC，月度派息+特别分红' },
+  { ticker: 'HTGC', name: 'Hercules', weight: 0.30, role: '内部管理科技与生命科学创投债龙头' },
+  { ticker: 'CSWC', name: 'Capital SW', weight: 0.15, role: '老牌内部管理 BDC，穿越 2000/2008 全周期' },
 ]
 
 export interface CitySpec {
@@ -1122,11 +1122,11 @@ export const ASSET_FRIENDLY: Record<string, FriendlyAsset> = {
   BDC_TOP: {
     ticker: 'BDC_TOP',
     emoji: '🏦',
-    name: '3大蓝筹私募收息篮',
-    short: '3大BDC',
+    name: '3大内部管理BDC收息篮',
+    short: '3大内管BDC',
     bucketHint: 'income',
     color: '#A78BFA',
-    explain: 'ARCC 55% · MAIN 24% · OBDC 21% 按市值配齐，年息约9%',
+    explain: '纯内部管理无外包费：MAIN 55% · HTGC 30% · CSWC 15%',
   },
   MLPX: {
     ticker: 'MLPX',

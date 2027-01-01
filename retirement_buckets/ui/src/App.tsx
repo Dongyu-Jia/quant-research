@@ -35,8 +35,8 @@ const ALL_TICKERS = [
   { id: 'XLE', label: 'XLE · 美国石油能源 ETF', short: '石油' },
   {
     id: 'BDC_TOP',
-    label: 'BDC_TOP · 3大蓝筹BDC市值加权（ARCC 55% · MAIN 24% · OBDC 21%）',
-    short: '3大BDC',
+    label: 'BDC_TOP · 3大内部管理BDC市值加权（MAIN 55% · HTGC 30% · CSWC 15%）',
+    short: '3大内管BDC',
   },
   { id: 'QQQI', label: 'QQQI · 纳指高息期权增强 ETF', short: '期权息' },
   { id: 'SCHD', label: 'SCHD · 美国高质量红利股 ETF', short: '红利' },
@@ -967,7 +967,7 @@ export default function App() {
                     备选资产池（点击标的增删，已选 {selectedTickers.length}/{ALL_TICKERS.length}）
                     <HelpTip
                       align="left"
-                      text="已排除单一业务个股；BRK-B 为伯克希尔多元控股，MLPX 为北美中游管道 ETF，BDC_TOP 为 3 大蓝筹 BDC 市值加权篮子（ARCC 55% · MAIN 24% · OBDC 21%）。修改勾选后点击上方「测算最优方案」生效。"
+                      text="已排除单一业务个股；BRK-B 为伯克希尔多元控股，MLPX 为北美中游管道 ETF，BDC_TOP 为 3 大内部管理 BDC 市值加权篮子（无外包管理费：MAIN 55% · HTGC 30% · CSWC 15%）。修改勾选后点击上方「测算最优方案」生效。"
                     />
                   </span>
                   <div className="flex items-center gap-1.5 text-[11px]">
@@ -1389,13 +1389,13 @@ export default function App() {
                   {(activeScheme.b2_weights.BDC_TOP || 0) > 0.005 && (
                     <div className="mt-2 pt-2 border-t border-amber-200/70 space-y-1">
                       <div className="text-[10.5px] font-semibold text-amber-800">
-                        🏦 BDC_TOP 3 家实盘持仓明细（按市值加权配齐）：
+                        🏦 BDC_TOP 3 家内部管理实盘持仓明细（零外包费，按市值加权）：
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {[
-                          { tk: 'ARCC', name: 'Ares', w: 0.55 },
-                          { tk: 'MAIN', name: 'Main St', w: 0.24 },
-                          { tk: 'OBDC', name: 'Blue Owl', w: 0.21 },
+                          { tk: 'MAIN', name: 'Main St', w: 0.55 },
+                          { tk: 'HTGC', name: 'Hercules', w: 0.30 },
+                          { tk: 'CSWC', name: 'Capital SW', w: 0.15 },
                         ].map((h) => {
                           const bdcUsd =
                             activeScheme.min_capital_usd! *
@@ -1455,13 +1455,13 @@ export default function App() {
                     {(surplusData.surplus_weights.BDC_TOP || 0) > 0.005 && (
                       <div className="mt-2 pt-2 border-t border-indigo-200/70 space-y-1">
                         <div className="text-[10.5px] font-semibold text-indigo-800">
-                          🏦 BDC_TOP 3 家持仓拆解：
+                          🏦 BDC_TOP 3 家内部管理持仓拆解：
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {[
-                            { tk: 'ARCC', w: 0.55 },
-                            { tk: 'MAIN', w: 0.24 },
-                            { tk: 'OBDC', w: 0.21 },
+                            { tk: 'MAIN', w: 0.55 },
+                            { tk: 'HTGC', w: 0.30 },
+                            { tk: 'CSWC', w: 0.15 },
                           ].map((h) => {
                             const bdcUsd = surplusData.surplus_usd * (surplusData.surplus_weights.BDC_TOP || 0)
                             return (

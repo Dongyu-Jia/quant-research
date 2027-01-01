@@ -290,8 +290,8 @@ def load_historical_dataset(force_refresh: bool = False) -> dict[str, Any]:
     if not force_refresh and _PANEL_MEM_CACHE is not None:
         return _PANEL_MEM_CACHE
 
-    monthly_cache = CACHE_DIR / "monthly_panel_v6.parquet"
-    meta_cache = CACHE_DIR / "dataset_meta_v6.json"
+    monthly_cache = CACHE_DIR / "monthly_panel_v7.parquet"
+    meta_cache = CACHE_DIR / "dataset_meta_v7.json"
 
     if not force_refresh and _is_fresh(monthly_cache) and _is_fresh(meta_cache):
         m_df = pd.read_parquet(monthly_cache)
@@ -369,11 +369,12 @@ def load_historical_dataset(force_refresh: bool = False) -> dict[str, Any]:
         - (0.0100 / TRADING_DAYS_PER_YEAR)
     )
 
-    # Market-cap weighted Top-3 Blue-Chip BDC Synthetic Basket (`BDC_TOP`):
-    #   ARCC (55%) + MAIN (24%) + OBDC (21%)
-    #   - From 2004-10 (ARCC IPO) onward: exact live daily market-cap-weighted return across all listed members
-    #     (re-normalized daily across active constituents, minus 15bp/yr rebalancing slippage).
-    #   - Pre-2004-10 (1999-03..2004-10): 50% CSWC + 50% VWEHX (Vanguard High-Yield Credit) minus 15bp/yr.
+    # Market-cap weighted Top-3 Internally Managed Blue-Chip BDC Basket (`BDC_TOP`):
+    #   MAIN (55%) + HTGC (30%) + CSWC (15%) — 100% internally managed (zero external 1.5%/20% advisor fee drain!)
+    #   - From 2005-06 (HTGC IPO, joining live CSWC) onward: exact live daily market-cap-weighted return
+    #     across all listed members (re-normalized daily across active constituents, minus 15bp/yr slippage).
+    #   - Pre-2005-06 (1999-03..2005-06): 50% live CSWC + 50% VWEHX (Vanguard High-Yield Credit) minus 15bp/yr
+    #     to avoid single-stock concentration before HTGC/MAIN IPOs.
     bdc_cols = [c for c in BDC_TOP_MCAP_WEIGHTS.keys() if c in raw.columns]
     bdc_ret_df = pd.DataFrame(
         {c: raw[c].dropna().pct_change().reindex(dates_d) for c in bdc_cols},
@@ -390,9 +391,9 @@ def load_historical_dataset(force_refresh: bool = False) -> dict[str, Any]:
     r_cswc_d = raw["CSWC"].reindex(dates_d).ffill().pct_change().fillna(0.0)
     r_vwehx_d = raw["VWEHX"].reindex(dates_d).ffill().pct_change().fillna(0.0)
     r_bdc_pre = 0.50 * r_cswc_d + 0.50 * r_vwehx_d - (0.0015 / TRADING_DAYS_PER_YEAR)
-    first_arcc = raw["ARCC"].dropna().index[0]
+    first_multi_bdc = raw["HTGC"].dropna().index[0]
     syn_bdc_top = pd.concat(
-        [r_bdc_pre.loc[r_bdc_pre.index < first_arcc], r_bdc_live.loc[r_bdc_live.index >= first_arcc]]
+        [r_bdc_pre.loc[r_bdc_pre.index < first_multi_bdc], r_bdc_live.loc[r_bdc_live.index >= first_multi_bdc]]
     ).reindex(dates_d).fillna(0.0)
 
     # Overlap validation audit table (proves synthetic fidelity on live overlap!)
@@ -402,7 +403,7 @@ def load_historical_dataset(force_refresh: bool = False) -> dict[str, Any]:
         _audit_overlap("QQQI", raw["QQQI"], syn_qqqi, "Black-Scholes 月度 1.5%/7% OTM 认购价差 (0.80×VXN, -68bp ER)"),
         _audit_overlap("SCHD", raw["SCHD"], syn_schd, "Vanguard Equity Income (VEIPX)"),
         _audit_overlap("MLPX", raw["MLPX"], syn_mlpx, "北美管道等权 (EPD/ENB/TRP/WMB) - 100bp ER"),
-        _audit_overlap("BDC_TOP", raw["ARCC"], syn_bdc_top, "3大蓝筹BDC市值加权 (ARCC 55%/MAIN 24%/OBDC 21%，对比ARCC)"),
+        _audit_overlap("BDC_TOP", raw["MAIN"], syn_bdc_top, "3大内部管理BDC市值加权 (MAIN 55%/HTGC 30%/CSWC 15%，对比MAIN)"),
         _audit_overlap("GLD", raw["GLD"], syn_gld, "COMEX GC=F + 2000 LBMA 定盘价 (-40bp ER)"),
         _audit_overlap("TLT", raw["TLT"], syn_tlt, "Vanguard Long-Term Treasury (VUSTX)"),
         _audit_overlap("IEF", raw["IEF"], syn_ief, "Vanguard Intermediate Treasury (VFITX)"),

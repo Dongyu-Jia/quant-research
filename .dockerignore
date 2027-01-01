@@ -20,6 +20,6 @@ retirement_buckets/mobile_ui/node_modules
 retirement_buckets/mobile_ui/dist
 retirement_buckets/mobile_ui/.cloudflare
 retirement_buckets/data/cache/*
-!retirement_buckets/data/cache/monthly_panel_v6.parquet
-!retirement_buckets/data/cache/dataset_meta_v6.json
+!retirement_buckets/data/cache/monthly_panel_v7.parquet
+!retirement_buckets/data/cache/dataset_meta_v7.json
 .DS_Store
