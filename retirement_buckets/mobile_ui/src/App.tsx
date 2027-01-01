@@ -29,6 +29,7 @@ import {
   type CategoryScales,
   type HousingMode,
 } from './data/budgetBreakdown'
+import { computeUsRetirementTax, type UsFilingStatus } from './data/usTaxModel'
 import {
   ASSET_FRIENDLY,
   BDC_TOP_HOLDINGS,
@@ -172,6 +173,9 @@ export default function App() {
   const [currency, setCurrency] = useState<CurrencyMode>(() =>
     initialParams.get('cur') === 'USD' ? 'USD' : 'CNY'
   )
+  const [usFilingStatus, setUsFilingStatus] = useState<UsFilingStatus>(() =>
+    initialParams.get('fs') === 'single' ? 'single' : 'mfj'
+  )
 
   // Tier-driven smart defaults (auto-linked internally without exposing jargon)
   const [extraRatio, setExtraRatio] = useState<number>(() => {
@@ -306,15 +310,33 @@ export default function App() {
     url.searchParams.set('cur', currency)
     url.searchParams.set('hm', housingMode)
     url.searchParams.set('ex', extraRatio.toFixed(2))
+    if (countryId === 'usa' && usFilingStatus === 'single') url.searchParams.set('fs', 'single')
+    else url.searchParams.delete('fs')
     if (step >= 3) url.searchParams.set('step', String(step))
     else url.searchParams.delete('step')
     window.history.replaceState({}, '', url.toString())
-  }, [countryId, city.id, tierId, disasterKey, currency, housingMode, extraRatio, step])
+  }, [countryId, city.id, tierId, disasterKey, currency, housingMode, extraRatio, usFilingStatus, step])
 
   const cutEntry = PRESETS.by_cut[disasterKey] || PRESETS.by_cut['60']
   const recScheme = cutEntry.robust
 
-  const baseCapUsd = recScheme.min_multiple * annualUsd
+  const usTax = useMemo(
+    () =>
+      computeUsRetirementTax({
+        countryId: country.id,
+        cityId: city.id,
+        netAnnualUsd: annualUsd,
+        minMultiple: recScheme.min_multiple,
+        effectiveWeights: recScheme.effective_weights,
+        b2Weights: recScheme.b2_weights,
+        filingStatus: usFilingStatus,
+      }),
+    [country.id, city.id, annualUsd, recScheme, usFilingStatus]
+  )
+
+  // Gross annual withdrawal needed from the portfolio: equals after-tax living expenses + annual US investment tax
+  const grossWithdrawalUsd = usTax.isApplicable ? usTax.grossAnnualUsd : annualUsd
+  const baseCapUsd = recScheme.min_multiple * grossWithdrawalUsd
   const extraUsd = useMemo(
     () => (extraRatio <= 0.001 ? 0 : Math.round((baseCapUsd * extraRatio) / 1000) * 1000),
     [baseCapUsd, extraRatio]
@@ -1114,7 +1136,8 @@ export default function App() {
 
                 <div className="mt-2 text-[11px] text-slate-200/90 num space-y-0.5">
                   <div>
-                    对应每年提取生活费 <strong className="text-white">{formatMoney(annualUsd, currency)}</strong>（约 {formatMoney(annualUsd / 12, currency, false)}/月）
+                    {usTax.isApplicable ? '对应每年税后实得生活费 ' : '对应每年提取生活费 '}
+                    <strong className="text-white">{formatMoney(annualUsd, currency)}</strong>（约 {formatMoney(annualUsd / 12, currency, false)}/月）
                   </div>
                   {extraUsd > 0 ? (
                     <div>
@@ -1126,6 +1149,76 @@ export default function App() {
                     <div className="text-slate-300">当前投资部分为 0% 额外投资（纯永续保本底线）</div>
                   )}
                 </div>
+
+                {/* US Federal + State/Local + NIIT Dividend & Capital Gains Tax Breakdown (USA cities only) */}
+                {usTax.isApplicable && (
+                  <div className="mt-2.5 rounded-2xl bg-sky-400/10 border border-sky-300/30 px-3.5 py-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black text-sky-200 truncate">
+                        🧾 美国分红与利得税已计入 · {usTax.stateLabel}
+                      </span>
+                      <div className="inline-flex rounded-full bg-black/45 border border-white/15 p-0.5 text-[10px] font-extrabold shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setUsFilingStatus('mfj')}
+                          className={`px-2 py-0.5 rounded-full transition-colors ${
+                            usFilingStatus === 'mfj'
+                              ? 'bg-sky-300 text-slate-950'
+                              : 'text-white/75 hover:text-white'
+                          }`}
+                        >
+                          夫妻合报
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setUsFilingStatus('single')}
+                          className={`px-2 py-0.5 rounded-full transition-colors ${
+                            usFilingStatus === 'single'
+                              ? 'bg-sky-300 text-slate-950'
+                              : 'text-white/75 hover:text-white'
+                          }`}
+                        >
+                          单身
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5 text-[10px] num">
+                      <div className="rounded-xl bg-black/35 px-2 py-1.5">
+                        <div className="text-slate-300">年缴投资税</div>
+                        <div className="text-xs font-black text-rose-300 mt-0.5">
+                          {formatMoney(usTax.totalTaxUsd, currency)}
+                        </div>
+                        <div className="text-[9.5px] text-slate-400">
+                          有效税负 {(usTax.effectiveRateOnGross * 100).toFixed(1)}%
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-black/35 px-2 py-1.5">
+                        <div className="text-slate-300">联邦 / 州·市</div>
+                        <div className="text-[11px] font-extrabold text-white mt-0.5">
+                          {formatMoney(usTax.federalTaxUsd, currency)} /{' '}
+                          <span className={usTax.stateLocalTaxUsd === 0 ? 'text-emerald-300' : 'text-amber-200'}>
+                            {usTax.stateLocalTaxUsd === 0 ? '免州税' : formatMoney(usTax.stateLocalTaxUsd, currency)}
+                          </span>
+                        </div>
+                        <div className="text-[9.5px] text-slate-400">
+                          税前提取 {formatMoney(usTax.grossAnnualUsd, currency)}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-black/35 px-2 py-1.5">
+                        <div className="text-slate-300">多备本金</div>
+                        <div className="text-xs font-black text-amber-300 mt-0.5">
+                          +{formatMoney(usTax.taxGrossUpCapitalUsd, currency)}
+                        </div>
+                        <div className="text-[9.5px] text-slate-400">已计入上方总额</div>
+                      </div>
+                    </div>
+
+                    <div className="text-[10px] text-slate-300/90 leading-snug">
+                      {usTax.stateNote}；含 BDC 普通分红按联邦累进税、合格股息与卖出增值按 LTCG（45% 稳态增值比）及超额 3.8% NIIT。
+                    </div>
+                  </div>
+                )}
 
                 <div className="mt-3.5 grid grid-cols-2 divide-x divide-white/15 py-2.5 border-y border-white/15">
                   <div className="pr-3">
@@ -1358,9 +1451,14 @@ export default function App() {
                 <p className="text-[11px] text-slate-200/90 leading-relaxed">
                   把刚才的仓位放进过去 26 年真实美股与通胀中做压力回测：假设在最倒霉的 <strong className="text-amber-200">2000 年泡沫高点</strong>起步退休，经历三次大股灾后，下面就是你实际领到的生活费与账上余额。
                 </p>
-                <div className="pt-1 border-t border-white/10 text-[10.5px] text-slate-300 num truncate">
+                <div className="pt-1 border-t border-white/10 text-[10.5px] text-slate-300 num leading-snug">
                   {country.flag} {city.name} · {tier.label}生活 · 回测投资本金{' '}
                   <strong className="text-white">{formatMoney(totalCapUsd, currency)}</strong>
+                  {usTax.isApplicable && (
+                    <span className="text-sky-200">
+                      （已含{usTax.stateLabel}税负 · 年税约 {formatMoney(usTax.totalTaxUsd, currency)}）
+                    </span>
+                  )}
                   {housingMode === 'buy' && (
                     <span className="text-amber-200">（另含自住房 {formatMoney(homePriceUsd, currency)}）</span>
                   )}
@@ -1397,6 +1495,11 @@ export default function App() {
               </div>
 
               {/* PART 1 (FIRST!): 领钱实录 */}
+              {usTax.isApplicable && (
+                <div className="rounded-xl bg-sky-400/10 border border-sky-300/25 px-3 py-1.5 text-[10.5px] text-sky-100/95 num">
+                  🧾 以下生活费为<strong>扣除美国联邦 + {usTax.stateLabel}分红与利得税后的实得金额</strong>（每年另由组合税前支付约 {formatMoney(usTax.totalTaxUsd, currency)} 税款）
+                </div>
+              )}
               <AnnualPayoutChart
                 ledger={annualLedger}
                 annualUsd={annualUsd}
@@ -1417,7 +1520,7 @@ export default function App() {
                   disaster={recScheme.spark.disaster}
                   ledger={annualLedger}
                   minMultiple={recScheme.min_multiple}
-                  annualUsd={annualUsd}
+                  annualUsd={grossWithdrawalUsd}
                   extraUsd={extraUsd}
                   surplusEndRatio={extraMetrics.surplusEndRatio}
                   avgBlendedCagr={extraMetrics.avgBlendedCagr}
@@ -1576,6 +1679,11 @@ export default function App() {
                 {showTechNote && (
                   <div className="mt-2 text-[11px] text-slate-300/85 space-y-1 leading-relaxed">
                     <p>• 2000–2026 真实美股与通胀历史数据，生活费按房租与美联储 PCE 取较高值自动调高。</p>
+                    {usTax.isApplicable && (
+                      <p>
+                        • 美国税务按 2025/2026 联邦累进税率、合格股息/LTCG（0%/15%/20%）、超额 3.8% NIIT 及各州/市税（加州 1%–13.3%、纽约州+纽约市、华州/德州 0% 州税、夏威夷州税）反推税前提取与所需本金；BDC 分红按普通收入计税，短债 SGOV 利息免州税，卖出稳健资产按 45% 稳态资本利得比例测算（黄金 GLD 联邦最高 28%）。
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
