@@ -97,9 +97,9 @@ ASSET_METADATA: dict[str, dict[str, str]] = {
         "proxy_note": "2013-08 前用北美四大管道龙头 (EPD/ENB/TRP/WMB) 等权扣 100bp 费率精确合成 (Corr 0.92)",
     },
     "BDC_TOP": {
-        "name": "头部 5 大蓝筹 BDC 市值加权合成篮子",
+        "name": "头部 3 大蓝筹 BDC 市值加权合成篮子",
         "role": "income_credit",
-        "proxy_note": "按市值加权实盘合成美国前 5 大蓝筹 BDC：ARCC 41% + MAIN 18% + OBDC 16% + BXSL 16% + HTGC 9%（2004-10 前 50% CSWC + 50% VWEHX，扣 15bp 调仓费）",
+        "proxy_note": "按市值加权实盘合成美国前 3 大蓝筹 BDC：ARCC 55% + MAIN 24% + OBDC 21%（2004-10 前 50% CSWC + 50% VWEHX，扣 15bp 调仓费）",
     },
     "XLP": {
         "name": "美股必需消费 ETF",
@@ -155,13 +155,11 @@ BUCKET2_INCOME_DEFENSE_TICKERS: set[str] = {
     "TLT",
 }
 
-# Market-cap weights of Top-5 US Blue-Chip BDC leaders (~$31.5B combined mcap; clean 5-stock DIY basket)
+# Market-cap weights of Top-3 US Blue-Chip BDC leaders (~$23.6B combined mcap; clean 3-stock DIY basket)
 BDC_TOP_MCAP_WEIGHTS: dict[str, float] = {
-    "ARCC": 0.41,   # Ares Capital (~$13.0B, IPO 2004-10) — 行业第一龙头
-    "MAIN": 0.18,   # Main Street Capital (~$5.6B, IPO 2007-10) — 月度派息优等生
-    "OBDC": 0.16,   # Blue Owl Capital (~$5.0B, IPO 2019-07) — 大型私募直贷蓝筹
-    "BXSL": 0.16,   # Blackstone Secured Lending (~$4.9B, IPO 2021-10) — 黑石一抵优先级信贷
-    "HTGC": 0.09,   # Hercules Capital (~$3.0B, IPO 2005-06) — 科技创投风投债龙头
+    "ARCC": 0.55,   # Ares Capital (~$13.0B, IPO 2004-10) — 行业第一龙头
+    "MAIN": 0.24,   # Main Street Capital (~$5.6B, IPO 2007-10) — 月度派息优等生
+    "OBDC": 0.21,   # Blue Owl Capital (~$5.0B, IPO 2019-07) — 大型私募直贷蓝筹
 }
 
 # Conservative structural annual cash distribution yields (used for Dividends-First cashflow waterfall).

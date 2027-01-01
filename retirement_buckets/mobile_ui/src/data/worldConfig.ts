@@ -38,13 +38,11 @@ export interface BdcHoldingSpec {
   role: string
 }
 
-/** Exact Top-5 US Blue-Chip BDC Constituents (re-normalized by market cap, ~$31.5B total) */
+/** Exact Top-3 US Blue-Chip BDC Constituents (re-normalized by market cap, ~$23.6B total) */
 export const BDC_TOP_HOLDINGS: BdcHoldingSpec[] = [
-  { ticker: 'ARCC', name: 'Ares Capital', weight: 0.41, role: '全美第一大蓝筹 BDC，穿越 2008 周期' },
-  { ticker: 'MAIN', name: 'Main Street', weight: 0.18, role: '月度派息优等生，长期跑赢大盘' },
-  { ticker: 'OBDC', name: 'Blue Owl', weight: 0.16, role: '大型私募直贷龙头，高现金覆盖' },
-  { ticker: 'BXSL', name: '黑石信贷', weight: 0.16, role: '黑石旗下，98%+ 第一留置权优先债' },
-  { ticker: 'HTGC', name: 'Hercules', weight: 0.09, role: '科技与生命科学创投债龙头' },
+  { ticker: 'ARCC', name: 'Ares Capital', weight: 0.55, role: '全美第一大蓝筹 BDC，穿越 2008 周期' },
+  { ticker: 'MAIN', name: 'Main Street', weight: 0.24, role: '月度派息优等生，长期跑赢大盘' },
+  { ticker: 'OBDC', name: 'Blue Owl', weight: 0.21, role: '大型私募直贷龙头，高现金覆盖' },
 ]
 
 export interface CitySpec {
@@ -1124,11 +1122,11 @@ export const ASSET_FRIENDLY: Record<string, FriendlyAsset> = {
   BDC_TOP: {
     ticker: 'BDC_TOP',
     emoji: '🏦',
-    name: '5大蓝筹私募收息篮',
-    short: '5大BDC',
+    name: '3大蓝筹私募收息篮',
+    short: '3大BDC',
     bucketHint: 'income',
     color: '#A78BFA',
-    explain: 'ARCC/MAIN/OBDC/BXSL/HTGC 按市值配齐，年息约9%',
+    explain: 'ARCC 55% · MAIN 24% · OBDC 21% 按市值配齐，年息约9%',
   },
   MLPX: {
     ticker: 'MLPX',

@@ -290,8 +290,8 @@ def load_historical_dataset(force_refresh: bool = False) -> dict[str, Any]:
     if not force_refresh and _PANEL_MEM_CACHE is not None:
         return _PANEL_MEM_CACHE
 
-    monthly_cache = CACHE_DIR / "monthly_panel_v5.parquet"
-    meta_cache = CACHE_DIR / "dataset_meta_v5.json"
+    monthly_cache = CACHE_DIR / "monthly_panel_v6.parquet"
+    meta_cache = CACHE_DIR / "dataset_meta_v6.json"
 
     if not force_refresh and _is_fresh(monthly_cache) and _is_fresh(meta_cache):
         m_df = pd.read_parquet(monthly_cache)
@@ -369,8 +369,8 @@ def load_historical_dataset(force_refresh: bool = False) -> dict[str, Any]:
         - (0.0100 / TRADING_DAYS_PER_YEAR)
     )
 
-    # Market-cap weighted Top-5 Blue-Chip BDC Synthetic Basket (`BDC_TOP`):
-    #   ARCC (41%) + MAIN (18%) + OBDC (16%) + BXSL (16%) + HTGC (9%)
+    # Market-cap weighted Top-3 Blue-Chip BDC Synthetic Basket (`BDC_TOP`):
+    #   ARCC (55%) + MAIN (24%) + OBDC (21%)
     #   - From 2004-10 (ARCC IPO) onward: exact live daily market-cap-weighted return across all listed members
     #     (re-normalized daily across active constituents, minus 15bp/yr rebalancing slippage).
     #   - Pre-2004-10 (1999-03..2004-10): 50% CSWC + 50% VWEHX (Vanguard High-Yield Credit) minus 15bp/yr.
@@ -402,7 +402,7 @@ def load_historical_dataset(force_refresh: bool = False) -> dict[str, Any]:
         _audit_overlap("QQQI", raw["QQQI"], syn_qqqi, "Black-Scholes 月度 1.5%/7% OTM 认购价差 (0.80×VXN, -68bp ER)"),
         _audit_overlap("SCHD", raw["SCHD"], syn_schd, "Vanguard Equity Income (VEIPX)"),
         _audit_overlap("MLPX", raw["MLPX"], syn_mlpx, "北美管道等权 (EPD/ENB/TRP/WMB) - 100bp ER"),
-        _audit_overlap("BDC_TOP", raw["ARCC"], syn_bdc_top, "5大蓝筹BDC市值加权 (ARCC 41%/MAIN 18%/OBDC 16%/BXSL 16%/HTGC 9%，对比ARCC)"),
+        _audit_overlap("BDC_TOP", raw["ARCC"], syn_bdc_top, "3大蓝筹BDC市值加权 (ARCC 55%/MAIN 24%/OBDC 21%，对比ARCC)"),
         _audit_overlap("GLD", raw["GLD"], syn_gld, "COMEX GC=F + 2000 LBMA 定盘价 (-40bp ER)"),
         _audit_overlap("TLT", raw["TLT"], syn_tlt, "Vanguard Long-Term Treasury (VUSTX)"),
         _audit_overlap("IEF", raw["IEF"], syn_ief, "Vanguard Intermediate Treasury (VFITX)"),

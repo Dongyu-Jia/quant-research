@@ -1707,14 +1707,14 @@
     },
     {
       "asset": "BDC_TOP",
-      "method": "5大蓝筹BDC市值加权 (ARCC 41%/MAIN 18%/OBDC 16%/BXSL 16%/HTGC 9%，对比ARCC)",
+      "method": "3大蓝筹BDC市值加权 (ARCC 55%/MAIN 24%/OBDC 21%，对比ARCC)",
       "real_inception": "2004-10-06",
       "overlap_days": 5595,
-      "corr": 0.9534,
+      "corr": 0.9627,
       "real_cagr": 0.119,
-      "syn_cagr": 0.1395,
-      "cagr_diff": 0.0206,
-      "tracking_error": 0.1037
+      "syn_cagr": 0.1384,
+      "cagr_diff": 0.0194,
+      "tracking_error": 0.0926
     },
     {
       "asset": "GLD",
@@ -1904,13 +1904,13 @@
     },
     {
       "ticker": "BDC_TOP",
-      "name": "头部 5 大蓝筹 BDC 市值加权合成篮子",
+      "name": "头部 3 大蓝筹 BDC 市值加权合成篮子",
       "role": "income_credit",
-      "proxy_note": "按市值加权实盘合成美国前 5 大蓝筹 BDC：ARCC 41% + MAIN 18% + OBDC 16% + BXSL 16% + HTGC 9%（2004-10 前 50% CSWC + 50% VWEHX，扣 15bp 调仓费）",
-      "nominal_cagr": 0.1265,
-      "real_cagr_vs_max": 0.0866,
-      "ann_vol": 0.223,
-      "max_drawdown": -0.6174
+      "proxy_note": "按市值加权实盘合成美国前 3 大蓝筹 BDC：ARCC 55% + MAIN 24% + OBDC 21%（2004-10 前 50% CSWC + 50% VWEHX，扣 15bp 调仓费）",
+      "nominal_cagr": 0.1256,
+      "real_cagr_vs_max": 0.0857,
+      "ann_vol": 0.2256,
+      "max_drawdown": -0.6346
     },
     {
       "ticker": "XLP",
@@ -1966,23 +1966,15 @@
   "bdc_top_constituents": [
     {
       "ticker": "ARCC",
-      "weight": 0.41
+      "weight": 0.55
     },
     {
       "ticker": "MAIN",
-      "weight": 0.18
+      "weight": 0.24
     },
     {
       "ticker": "OBDC",
-      "weight": 0.16
-    },
-    {
-      "ticker": "BXSL",
-      "weight": 0.16
-    },
-    {
-      "ticker": "HTGC",
-      "weight": 0.09
+      "weight": 0.21
     }
   ]
 }
