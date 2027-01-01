@@ -136,15 +136,16 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
       ctx.restore()
       ctx.textAlign = 'left'
 
-      // First-person viral declaration directly over sky (privacy-first: destination + holdings only)
+      // First-person viral declaration directly over sky (use short city name before "/" + hard maxWidth so it NEVER overflows!)
+      const shortCityName = city.name.split('/')[0].trim()
       ctx.shadowColor = 'rgba(0,0,0,0.52)'
       ctx.shadowBlur = 18
       ctx.fillStyle = '#FDE68A'
       ctx.font = 'bold 28px "PingFang SC", sans-serif'
-      ctx.fillText('AGI 来了，我已经选好退休目的地：', 56, 192)
+      ctx.fillText('AGI 来了，我已经选好退休目的地：', 56, 192, 788)
       ctx.fillStyle = '#FFFFFF'
       ctx.font = '900 68px "PingFang SC", sans-serif'
-      ctx.fillText(`我要在 ${country.flag} ${city.name} 退休`, 56, 276)
+      ctx.fillText(`我要在 ${country.flag} ${shortCityName} 退休`, 56, 276, 788)
       ctx.font = 'bold 26px "PingFang SC", sans-serif'
       ctx.fillStyle = '#6EE7B7'
       ctx.fillText(`✨ ${city.poeticLine}`, 56, 330, 788)
