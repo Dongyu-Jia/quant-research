@@ -20,6 +20,7 @@ import { ImmersiveStage } from './components/ImmersiveStage'
 import { MonthlyBudgetReview } from './components/MonthlyBudgetReview'
 import { RocketGrowthChart } from './components/RocketGrowthChart'
 import { SharePosterModal } from './components/SharePosterModal'
+import { ThumbOnlySlider } from './components/ThumbOnlySlider'
 import {
   buildMonthlyBudgetPlan,
   DEFAULT_CATEGORY_SCALES,
@@ -550,7 +551,7 @@ export default function App() {
                 }`}
               >
                 {musicOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                <span>{musicOn ? '轻音乐' : '静音'}</span>
+                <span>{musicOn ? '钢琴曲' : '音乐'}</span>
               </button>
 
               {step > 0 && (
@@ -898,14 +899,14 @@ export default function App() {
                 </button>
                 {showBudgetSlider && (
                   <div className="mt-2 flex items-center gap-3">
-                    <input
-                      type="range"
+                    <ThumbOnlySlider
+                      ariaLabel="拖动圆点微调每年花销"
                       min={0.6}
                       max={1.8}
                       step={0.05}
                       value={customBudgetRatio}
-                      onChange={(e) => setCustomBudgetRatio(Number(e.target.value))}
-                      className="flex-1 glass-slider"
+                      color="#FCD34D"
+                      onChange={setCustomBudgetRatio}
                     />
                     <span className="text-xs font-black text-amber-300 num whitespace-nowrap">
                       {formatMoney(annualUsd, currency)}
@@ -1151,14 +1152,14 @@ export default function App() {
                   </span>
                 </div>
 
-                <input
-                  type="range"
+                <ThumbOnlySlider
+                  ariaLabel="拖动圆点调节额外投资比例"
                   min={0}
                   max={2.5}
                   step={0.01}
                   value={extraRatio}
-                  onChange={(e) => setExtraRatio(Number(e.target.value))}
-                  className="w-full glass-slider"
+                  color="#FCD34D"
+                  onChange={setExtraRatio}
                 />
 
                 <div className="grid grid-cols-5 gap-1.5">
@@ -1432,6 +1433,91 @@ export default function App() {
                   valueMode={backtestMode}
                 />
               </div>
+
+              {/* PART 4: 怎么提取与自动再平衡 (Actionable Annual Brokerage Playbook) */}
+              {(() => {
+                const activeYears = annualLedger.filter((r) => r.dv + r.b2 + r.b1 > 0.01)
+                const denom = Math.max(activeYears.length, 1)
+                const avgDv =
+                  activeYears.reduce((acc, r) => acc + r.dv / Math.max(r.dv + r.b2 + r.b1, 1e-6), 0) /
+                  denom
+                const avgSell = Math.max(0, 1 - avgDv)
+                const annualSellOfBasePct = (avgSell / Math.max(recScheme.min_multiple, 1)) * 100
+                const b2Sorted = Object.entries(recScheme.b2_weights || {})
+                  .filter(([, w]) => w >= 0.005)
+                  .sort((a, b) => b[1] - a[1])
+                const b1Sorted = Object.entries(recScheme.b1_weights || {})
+                  .filter(([, w]) => w >= 0.005)
+                  .sort((a, b) => b[1] - a[1])
+
+                return (
+                  <div className="pt-3.5 border-t border-white/15 space-y-2.5">
+                    <div className="text-xs font-black text-amber-200">
+                      ⚙️ 四、怎么提取与自动再平衡（实盘操作指南）
+                    </div>
+
+                    <div className="space-y-2 text-[11px] leading-relaxed">
+                      {/* Step 1: Dividends first */}
+                      <div className="rounded-2xl bg-black/42 border border-white/12 px-3.5 py-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-emerald-300">
+                            ① 先领分红与利息（关闭自动再投）
+                          </span>
+                          <span className="rounded-full bg-emerald-400/20 border border-emerald-300/35 px-2 py-0.5 text-[10px] font-black text-emerald-200 num whitespace-nowrap">
+                            约占 {Math.round(avgDv * 100)}%
+                          </span>
+                        </div>
+                        <p className="text-slate-200/90">
+                          券商里关闭股息再投（DRIP），让 5 大 BDC、油气管道、高股息、电力等派发的现金直接进账，优先发生活费，这部分完全不用卖股。
+                        </p>
+                      </div>
+
+                      {/* Step 2: Sell steady sleeve proportionally for the gap */}
+                      <div className="rounded-2xl bg-black/42 border border-white/12 px-3.5 py-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-amber-200">
+                            ② 差额按比例小额卖出稳健资产
+                          </span>
+                          <span className="rounded-full bg-amber-400/20 border border-amber-300/35 px-2 py-0.5 text-[10px] font-black text-amber-200 num whitespace-nowrap">
+                            仅需补 {Math.round(avgSell * 100)}%
+                          </span>
+                        </div>
+                        <p className="text-slate-200/90 num">
+                          剩余缺口仅占基础本金约 <strong className="text-white">{annualSellOfBasePct.toFixed(1)}%/年</strong>，按稳健资产内部比例卖出补齐（全程不卖{' '}
+                          {b1Sorted.map(([tk]) => ASSET_FRIENDLY[tk]?.short || tk).join(' / ')} 等高成长底仓）：
+                        </p>
+                        <div className="flex flex-wrap gap-1 pt-0.5 num">
+                          {b2Sorted.map(([tk, w]) => (
+                            <span
+                              key={`sell-${tk}`}
+                              className="inline-flex items-center gap-1 rounded-full bg-white/10 border border-white/12 px-2 py-0.5 text-[10px] text-white/95"
+                            >
+                              <span>{ASSET_FRIENDLY[tk]?.short || tk}</span>
+                              <strong className="text-amber-300">{Math.round(w * 100)}%</strong>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Step 3: Annual auto-rebalance */}
+                      <div className="rounded-2xl bg-black/42 border border-white/12 px-3.5 py-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-sky-300">
+                            ③ 每年底一次「自动再平衡」
+                          </span>
+                          <span className="rounded-full bg-sky-400/20 border border-sky-300/35 px-2 py-0.5 text-[10px] font-black text-sky-200 whitespace-nowrap">
+                            每年 12 月
+                          </span>
+                        </div>
+                        <p className="text-slate-200/90">
+                          每年底按目标仓位做一次再平衡：牛市涨多的成长资产自动止盈补回稳健收息池，锁定未来几年生活费；遇到大熊市则暂停调仓、绝不在低谷割肉卖成长股。
+                          {extraUsd > 0 && ' 额外投资仓位全程不提生活费，年底内部按目标比例自动再平衡复利滚雪球。'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
 
               {/* Clean 1-Line 18/18 Historical Resilience Badge */}
               <div className="pt-3 border-t border-white/15 flex items-center justify-between gap-2 text-[11px]">

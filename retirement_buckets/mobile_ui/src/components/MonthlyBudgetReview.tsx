@@ -12,6 +12,7 @@ import {
   type CurrencyMode,
   type TierSpec,
 } from '../data/worldConfig'
+import { ThumbOnlySlider } from './ThumbOnlySlider'
 
 interface MonthlyBudgetReviewProps {
   country: CountrySpec
@@ -143,21 +144,19 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
                 </span>
               </div>
 
-              {/* Home Price Slider */}
+              {/* Home Price Slider (Thumb-Only Drag: never jumps on vertical scroll!) */}
               <div className="flex items-center gap-2.5">
                 <span className="text-[9.5px] text-slate-300 num shrink-0">
                   {formatMoney(minHomeUsd, currency)}
                 </span>
-                <input
-                  type="range"
-                  aria-label="滑动调整买房预算房价"
+                <ThumbOnlySlider
+                  ariaLabel="拖动圆点调整买房预算房价"
                   min={0.25}
                   max={2.5}
                   step={0.05}
                   value={homePriceScale}
-                  onChange={(e) => onChangeHomePriceScale(Number(e.target.value))}
-                  className="flex-1 glass-slider"
-                  style={{ accentColor: '#FCD34D' }}
+                  color="#FCD34D"
+                  onChange={onChangeHomePriceScale}
                 />
                 <span className="text-[9.5px] text-slate-300 num shrink-0">
                   {formatMoney(maxHomeUsd, currency)}
@@ -207,7 +206,7 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
             )}
           </div>
           <div className="flex items-center justify-between text-[10px] text-slate-300 num">
-            <span>👇 滑动下方各项可实时调整月开销与本金</span>
+            <span>👇 按住彩色圆点左右拖动微调（防误触）</span>
             <span>
               对照：
               {currency === 'CNY'
@@ -285,20 +284,18 @@ export const MonthlyBudgetReview: React.FC<MonthlyBudgetReviewProps> = ({
                   )}
                 </div>
 
-                {/* Direct Per-Item Slider (hidden for Buy Housing since it's driven by the Home Price slider above) */}
+                {/* Direct Per-Item Thumb-Only Slider (hidden for Buy Housing since it's driven by Home Price above) */}
                 {!isBuyHousingRow && (
                   <div className="flex items-center gap-2.5 pl-3.5 pt-0.5">
                     <span className="text-[9.5px] text-slate-400 num shrink-0">0</span>
-                    <input
-                      type="range"
-                      aria-label={`调节${it.label}预算`}
+                    <ThumbOnlySlider
+                      ariaLabel={`拖动圆点调节${it.label}预算`}
                       min={0}
                       max={2.5}
                       step={0.05}
                       value={it.scale}
-                      onChange={(e) => onChangeCategoryScale(it.key, Number(e.target.value))}
-                      className="flex-1 glass-slider"
-                      style={{ accentColor: it.color }}
+                      color={it.color}
+                      onChange={(val) => onChangeCategoryScale(it.key, val)}
                     />
                     <span className="text-[9.5px] text-slate-400 num shrink-0">2.5×</span>
                   </div>
