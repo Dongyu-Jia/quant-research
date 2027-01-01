@@ -646,7 +646,7 @@ export default function App() {
                 <div className="flex items-center justify-between text-[11px] px-1">
                   <span className="font-bold text-white/85">选择国家 / 地区（共 {COUNTRIES.length} 个）</span>
                   <span className="font-bold text-amber-200 num whitespace-nowrap">
-                    {country.name}家庭中位约 {formatMoney(countryMedianUsd, currency)}/年
+                    {country.name}中位收入约 {formatMoney(countryMedianUsd, currency)}/年
                   </span>
                 </div>
 
