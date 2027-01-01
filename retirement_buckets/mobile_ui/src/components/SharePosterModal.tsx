@@ -53,8 +53,6 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
   country,
   city,
   tier,
-  personaTitle,
-  housingMode,
   effectiveWeights,
   blendedCagr,
 }) => {
@@ -110,16 +108,16 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
       ctx.fillStyle = scrim
       ctx.fillRect(0, 0, W, H)
 
-      // Top passport pill
+      // Top passport pill (zero wealth-tier leakage)
       ctx.fillStyle = 'rgba(255,255,255,0.18)'
-      roundRect(ctx, 56, 54, 410, 56, 28)
+      roundRect(ctx, 56, 54, 380, 56, 28)
       ctx.fill()
       ctx.strokeStyle = 'rgba(255,255,255,0.35)'
       ctx.lineWidth = 2
       ctx.stroke()
       ctx.fillStyle = '#FFFFFF'
       ctx.font = 'bold 26px "PingFang SC", sans-serif'
-      ctx.fillText(`🏅 ${personaTitle}`, 84, 91)
+      ctx.fillText(`🛂 退休护照 · ${country.flag} ${city.name}`, 84, 91, 330)
 
       // Passport stamp top right
       ctx.save()
@@ -149,13 +147,9 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
       ctx.fillStyle = '#FFFFFF'
       ctx.font = '900 72px "PingFang SC", sans-serif'
       ctx.fillText(`我要在 ${country.flag} ${city.name} 退休`, 56, 286)
-      ctx.font = 'bold 30px "PingFang SC", sans-serif'
+      ctx.font = 'bold 28px "PingFang SC", sans-serif'
       ctx.fillStyle = '#6EE7B7'
-      ctx.fillText(
-        `${tier.emoji} ${tier.label}生活 · ${housingMode === 'buy' ? '🏡 买房自住' : '🔑 租房自由'}`,
-        56,
-        344
-      )
+      ctx.fillText(`✨ ${city.poeticLine}`, 56, 344, 788)
       ctx.shadowBlur = 0
 
       // Lower frosted glass Portfolio Holdings Card (zero personal dollar/RMB amounts)
@@ -183,7 +177,7 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
 
       ctx.fillStyle = '#CBD5E1'
       ctx.font = 'bold 23px "PingFang SC", sans-serif'
-      ctx.fillText(city.poeticLine, 92, cardY + 98, 716)
+      ctx.fillText('按比例配置，穿越牛熊持续复利生息', 92, cardY + 98, 716)
 
       topAssets.forEach(([tk, w], idx) => {
         const col = idx % 2
@@ -264,8 +258,6 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
     country,
     city,
     tier,
-    personaTitle,
-    housingMode,
     effectiveWeights,
     blendedCagr,
   ])
@@ -279,7 +271,7 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
     .join(' + ')
 
   const shareText = `🛂 AGI 来了，你准备好退休了吗？
-🌍 我要在 ${country.flag}${city.name} 退休（${tier.label}生活 · ${housingMode === 'buy' ? '买房自住' : '租房自由'}）！
+🌍 我要在 ${country.flag}${city.name} 退休！
 🧺 我的永续退休持仓：${holdingsText}
 📈 2000–2026 历史回测：扣完 26 年生活费仍年化 +${(blendedCagr * 100).toFixed(1)}%，18/18 周期全扛住！
 🔥 努力吧少年！来测测你的退休护照～`
@@ -297,7 +289,7 @@ export const SharePosterModal: React.FC<SharePosterModalProps> = ({
   const handleDownload = async () => {
     const canvas = canvasRef.current
     const safeCity = city.name.replace(/[/\\:*?"<>|]/g, '-')
-    const filename = `退休护照-${safeCity}-${tier.label}.png`
+    const filename = `退休护照-${safeCity}.png`
 
     const triggerBlobDownload = (blob: Blob) => {
       const url = URL.createObjectURL(blob)
