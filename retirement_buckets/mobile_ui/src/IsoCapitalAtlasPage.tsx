@@ -35,6 +35,8 @@ import {
   type AtlasRegionKey,
   type AtlasTierKey,
   type CityAtlasEvaluation,
+  type DisasterRuleMode,
+  type ExtraInvestmentMode,
 } from './data/isoCapitalEngine'
 import { ThumbOnlySlider } from './components/ThumbOnlySlider'
 import { IsoContourChart } from './components/IsoContourChart'
@@ -65,13 +67,16 @@ export default function IsoCapitalAtlasPage() {
   const [housingMode, setHousingMode] = useState<HousingMode>(() =>
     initialParams.get('hm') === 'buy' ? 'buy' : 'rent'
   )
-  const [disasterKey, setDisasterKey] = useState<DisasterCutKey>(() => {
-    const d = initialParams.get('d') as DisasterCutKey | null
-    return d === '0' || d === '60' || d === '100' ? d : '60'
+  // Default: follow each tier's Passport rule (x1:+8%/0折, x2:+25%/6折, x35:+50%/6折, x7:+100%/100%浪)
+  const [disasterMode, setDisasterMode] = useState<DisasterRuleMode>(() => {
+    const d = initialParams.get('d')
+    if (d === '0' || d === '60' || d === '100') return d
+    return 'tier_default'
   })
-  const [extraRatio, setExtraRatio] = useState<number>(() => {
-    const ex = Number(initialParams.get('ex'))
-    return Number.isFinite(ex) && ex >= 0 && ex <= 1 ? ex : 0
+  const [extraMode, setExtraMode] = useState<ExtraInvestmentMode>(() => {
+    const ex = initialParams.get('exm')
+    if (ex === 'zero' || ex === 'flat_25' || ex === 'flat_50' || ex === 'tier_default') return ex
+    return 'tier_default'
   })
   const [usFilingStatus, setUsFilingStatus] = useState<UsFilingStatus>('mfj')
 
@@ -87,16 +92,16 @@ export default function IsoCapitalAtlasPage() {
   const [showAdvancedRule, setShowAdvancedRule] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
 
-  // Precompute all 37 cities × 4 tiers whenever economic rule toggles change
+  // Precompute all 41 cities × 4 tiers whenever economic rule toggles change
   const allMatrices = useMemo(
     () =>
       buildCityTierMatrices({
         housingMode,
-        disasterKey,
-        extraRatio,
+        disasterMode,
+        extraMode,
         usFilingStatus,
       }),
-    [housingMode, disasterKey, extraRatio, usFilingStatus]
+    [housingMode, disasterMode, extraMode, usFilingStatus]
   )
 
   const { evaluations: allEvaluations, summary: globalSummary } = useMemo(
@@ -104,10 +109,10 @@ export default function IsoCapitalAtlasPage() {
       evaluateCitiesForCapital({
         matrices: allMatrices,
         capitalUsd,
-        disasterKey,
-        extraRatio,
+        disasterMode,
+        extraMode,
       }),
-    [allMatrices, capitalUsd, disasterKey, extraRatio]
+    [allMatrices, capitalUsd, disasterMode, extraMode]
   )
 
   // Region-filtered evaluations for chart & list
@@ -137,10 +142,19 @@ export default function IsoCapitalAtlasPage() {
     [allEvaluations, detailCityId]
   )
 
-  const disasterOpt = useMemo(
-    () => DISASTER_OPTIONS.find((d) => d.key === disasterKey) || DISASTER_OPTIONS[1],
-    [disasterKey]
-  )
+  const ruleBadgeLabel = useMemo(() => {
+    const exTxt =
+      extraMode === 'tier_default'
+        ? '含默认额外投资'
+        : extraMode === 'zero'
+          ? '纯生活门槛(0%)'
+          : extraMode === 'flat_25'
+            ? '统一+25%额外'
+            : '统一+50%额外'
+    if (disasterMode === 'tier_default') return exTxt
+    const dOpt = DISASTER_OPTIONS.find((d) => d.key === disasterMode)
+    return `${exTxt} · ${dOpt?.shortTitle || ''}`
+  }, [extraMode, disasterMode])
 
   // Sync compact query params for easy bookmarking/sharing
   useEffect(() => {
@@ -156,12 +170,12 @@ export default function IsoCapitalAtlasPage() {
     url.searchParams.set('cur', currency)
     if (housingMode === 'buy') url.searchParams.set('hm', 'buy')
     else url.searchParams.delete('hm')
-    if (disasterKey !== '60') url.searchParams.set('d', disasterKey)
+    if (disasterMode !== 'tier_default') url.searchParams.set('d', disasterMode)
     else url.searchParams.delete('d')
-    if (extraRatio > 0.001) url.searchParams.set('ex', extraRatio.toFixed(2))
-    else url.searchParams.delete('ex')
+    if (extraMode !== 'tier_default') url.searchParams.set('exm', extraMode)
+    else url.searchParams.delete('exm')
     window.history.replaceState({}, '', url.toString())
-  }, [capitalUsd, currency, housingMode, disasterKey, extraRatio])
+  }, [capitalUsd, currency, housingMode, disasterMode, extraMode])
 
   const heroFmt = formatExactHeroCapital(capitalUsd, currency)
   const sliderVal = capitalUsdToSlider(capitalUsd)
@@ -195,10 +209,10 @@ export default function IsoCapitalAtlasPage() {
       c: ev.country.id,
       city: ev.city.id,
       t: ev.displayTier,
-      d: disasterKey,
+      d: ev.activeSnapshot.disasterKey,
       cur: currency,
       hm: housingMode,
-      ex: extraRatio.toFixed(2),
+      ex: ev.activeSnapshot.extraRatio.toFixed(2),
       step: '3',
     })
     return `./?${q.toString()}`
@@ -318,7 +332,8 @@ export default function IsoCapitalAtlasPage() {
                   <span>{heroFmt.secondaryText}</span>
                   <span className="text-slate-500">|</span>
                   <span className="text-emerald-300/95 font-bold">
-                    月均安全提取 {formatMoney(globalSummary.grossMonthlyAllUsd, currency, false)}
+                    {extraMode === 'tier_default' ? '小康口径月领 ' : '月均安全提取 '}
+                    {formatMoney(globalSummary.grossMonthlyAllUsd, currency, false)}
                   </span>
                 </div>
               </div>
@@ -423,16 +438,13 @@ export default function IsoCapitalAtlasPage() {
                 type="button"
                 onClick={() => setShowAdvancedRule((v) => !v)}
                 className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
-                  showAdvancedRule || disasterKey !== '60' || extraRatio > 0
+                  showAdvancedRule || extraMode === 'tier_default'
                     ? 'bg-sky-500/20 border-sky-400/40 text-sky-100'
                     : 'bg-white/6 border-white/10 text-slate-300'
                 }`}
               >
-                <SlidersHorizontal className="w-3 h-3" />
-                <span>
-                  {disasterOpt.shortTitle}
-                  {extraRatio > 0 ? ` +${Math.round(extraRatio * 100)}%垫` : ''}
-                </span>
+                <SlidersHorizontal className="w-3 h-3 shrink-0" />
+                <span className="truncate max-w-[146px]">{ruleBadgeLabel}</span>
               </button>
             </div>
 
@@ -440,50 +452,71 @@ export default function IsoCapitalAtlasPage() {
             {showAdvancedRule && (
               <div className="rounded-2xl bg-black/35 border border-white/10 p-3 space-y-2.5 anim-fade-up">
                 <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-[10.5px] font-bold text-slate-200">
+                      额外投资复利垫（与退休护照口径同步）
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { k: 'tier_default', title: '随档默认（推荐）', sub: '平民+8% 小康+25% 小阀+50% 大富豪+100%' },
+                        { k: 'zero', title: '纯生活最低门槛', sub: '0% 额外投资 · 只算刚性底线' },
+                        { k: 'flat_25', title: '全档统一 +25%', sub: '各档均留 25% 复利火箭仓' },
+                        { k: 'flat_50', title: '全档统一 +50%', sub: '各档均留 50% 复利火箭仓' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.k}
+                        type="button"
+                        onClick={() => setExtraMode(opt.k)}
+                        className={`rounded-xl px-2.5 py-1.5 text-left border transition-all ${
+                          extraMode === opt.k
+                            ? 'bg-[#FFDF6B]/20 border-[#FFDF6B]/70 text-white'
+                            : 'bg-white/5 border-white/10 text-slate-300/80'
+                        }`}
+                      >
+                        <div className="text-[11px] font-black">{opt.title}</div>
+                        <div className="text-[9.5px] text-slate-300/75 leading-tight mt-0.5">{opt.sub}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-1.5 border-t border-white/8">
                   <div className="text-[10.5px] font-bold text-slate-300 mb-1.5">
                     大跌年策略（2000–2026 双桶抗压门槛）
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-4 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setDisasterMode('tier_default')}
+                      className={`rounded-xl px-1.5 py-1.5 text-[10.5px] font-bold border text-center transition-all ${
+                        disasterMode === 'tier_default'
+                          ? 'bg-sky-400/25 border-sky-300/60 text-white'
+                          : 'bg-white/5 border-white/10 text-slate-300/80'
+                      }`}
+                    >
+                      随档默认
+                    </button>
                     {DISASTER_OPTIONS.map((opt) => (
                       <button
                         key={opt.key}
                         type="button"
-                        onClick={() => setDisasterKey(opt.key)}
-                        className={`rounded-xl px-2 py-1.5 text-[11px] font-bold border text-center transition-all ${
-                          disasterKey === opt.key
+                        onClick={() => setDisasterMode(opt.key)}
+                        className={`rounded-xl px-1.5 py-1.5 text-[10.5px] font-bold border text-center transition-all ${
+                          disasterMode === opt.key
                             ? 'bg-sky-400/25 border-sky-300/60 text-white'
                             : 'bg-white/5 border-white/10 text-slate-300/80'
                         }`}
                       >
-                        <div>{opt.emoji} {opt.shortTitle}</div>
+                        {opt.key === '0' ? '🚗零提' : opt.key === '60' ? '🏠6折' : '🥂全领'}
                       </button>
                     ))}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/8">
-                  <div className="text-[10.5px] text-slate-300">
-                    额外复利安全垫（保留更多增长仓）
-                  </div>
-                  <div className="inline-flex rounded-lg bg-white/8 p-0.5 text-[10.5px] font-bold">
-                    {[0, 0.25, 0.5].map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setExtraRatio(r)}
-                        className={`px-2 py-0.5 rounded-md ${
-                          Math.abs(extraRatio - r) < 0.01
-                            ? 'bg-[#FFDF6B] text-slate-950'
-                            : 'text-slate-300'
-                        }`}
-                      >
-                        {r === 0 ? '纯门槛' : `+${Math.round(r * 100)}%`}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/8">
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/8">
                   <div className="text-[10.5px] text-slate-300">美国城市报税口径（自动算联邦+州税）</div>
                   <div className="inline-flex rounded-lg bg-white/8 p-0.5 text-[10.5px] font-bold">
                     <button
@@ -868,7 +901,8 @@ export default function IsoCapitalAtlasPage() {
                   </div>
                   <div className="grid grid-cols-4 gap-1.5">
                     {(['x1', 'x2', 'x35', 'x7'] as LifestyleTierId[]).map((tk) => {
-                      const req = detailEv.tiers[tk].totalRequiredUsd
+                      const snap = detailEv.tiers[tk]
+                      const req = snap.totalRequiredUsd
                       const reached = capitalUsd >= req
                       const isCurrent = detailEv.unlockedTier === tk
                       const meta = ATLAS_TIER_META[tk]
@@ -888,6 +922,9 @@ export default function IsoCapitalAtlasPage() {
                           </div>
                           <div className="text-[11px] font-black text-white num mt-0.5">
                             {formatAxisCapital(req, currency)}
+                          </div>
+                          <div className="text-[9px] text-slate-400 num mt-0.5">
+                            {snap.extraRatio > 0 ? `+${Math.round(snap.extraRatio * 100)}%额外` : '纯门槛'}
                           </div>
                         </div>
                       )
@@ -945,7 +982,7 @@ export default function IsoCapitalAtlasPage() {
           capitalUsd={capitalUsd}
           currency={currency}
           housingMode={housingMode}
-          disasterLabel={disasterOpt.shortTitle}
+          disasterLabel={ruleBadgeLabel}
         />
       </div>
     </div>

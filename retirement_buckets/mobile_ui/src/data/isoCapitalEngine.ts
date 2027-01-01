@@ -20,6 +20,8 @@ import presetsRaw from './verifiedPresets.json'
 
 export type AtlasTierKey = LifestyleTierId | 'locked'
 export type AtlasRegionKey = 'all' | 'china' | 'asia' | 'americas' | 'europe_au_me'
+export type ExtraInvestmentMode = 'tier_default' | 'zero' | 'flat_25' | 'flat_50'
+export type DisasterRuleMode = 'tier_default' | DisasterCutKey
 
 export interface AtlasTierMeta {
   key: AtlasTierKey
@@ -191,6 +193,9 @@ const PRESETS_TYPED = presetsRaw as unknown as {
 
 export interface TierRequirementSnapshot {
   tierId: LifestyleTierId
+  disasterKey: DisasterCutKey
+  minMultiple: number
+  extraRatio: number
   plan: MonthlyBudgetPlan
   usTax: UsTaxBreakdown
   netAnnualUsd: number
@@ -257,19 +262,36 @@ function getRegionFallback(countryId: CountryId): Exclude<AtlasRegionKey, 'all'>
   return 'asia'
 }
 
+export function resolveTierExtraRatio(
+  extraMode: ExtraInvestmentMode,
+  tierDefaultExtra: number
+): number {
+  if (extraMode === 'tier_default') return tierDefaultExtra
+  if (extraMode === 'flat_25') return 0.25
+  if (extraMode === 'flat_50') return 0.5
+  return 0
+}
+
+export function resolveTierDisasterKey(
+  disasterMode: DisasterRuleMode,
+  tierDefaultDisaster: DisasterCutKey
+): DisasterCutKey {
+  return disasterMode === 'tier_default' ? tierDefaultDisaster : disasterMode
+}
+
 /**
  * Precompute the 4-tier required capital matrix for every live city under a given
- * (housingMode, disasterKey, extraRatio, usFilingStatus) combination.
- * Reuses the EXACT same budgetBreakdown + usTaxModel + verifiedPresets math as Retirement Passport.
+ * (housingMode, disasterMode, extraMode, usFilingStatus) combination.
+ * Defaults to per-tier Passport settings (x1: +8%/0折, x2: +25%/6折, x35: +50%/6折, x7: +100%/100%浪)
+ * so every city threshold matches Retirement Passport 1:1.
  */
 export function buildCityTierMatrices(params: {
   housingMode: HousingMode
-  disasterKey: DisasterCutKey
-  extraRatio: number
+  disasterMode: DisasterRuleMode
+  extraMode: ExtraInvestmentMode
   usFilingStatus: UsFilingStatus
 }): CityTierMatrix[] {
-  const { housingMode, disasterKey, extraRatio, usFilingStatus } = params
-  const scheme = getScheme(disasterKey)
+  const { housingMode, disasterMode, extraMode, usFilingStatus } = params
   const matrices: CityTierMatrix[] = []
 
   for (const country of COUNTRIES) {
@@ -283,6 +305,10 @@ export function buildCityTierMatrices(params: {
 
       const tiers = {} as Record<LifestyleTierId, TierRequirementSnapshot>
       for (const tierSpec of LIFESTYLE_TIERS) {
+        const tierDisasterKey = resolveTierDisasterKey(disasterMode, tierSpec.defaultDisasterKey)
+        const tierExtraRatio = resolveTierExtraRatio(extraMode, tierSpec.defaultExtraRatio)
+        const scheme = getScheme(tierDisasterKey)
+
         const plan = buildMonthlyBudgetPlan({
           countryId: country.id,
           cityId: city.id,
@@ -300,18 +326,22 @@ export function buildCityTierMatrices(params: {
           minMultiple: scheme.min_multiple,
           effectiveWeights: scheme.effective_weights,
           b2Weights: scheme.b2_weights,
-          extraRatio,
+          extraRatio: tierExtraRatio,
           surplusWeights: scheme.surplus_model.surplus_weights,
           filingStatus: usFilingStatus,
         })
         const grossAnnualUsd = usTax.isApplicable ? usTax.grossAnnualUsd : netAnnualUsd
         const livingCapUsd = scheme.min_multiple * grossAnnualUsd
-        const extraCapUsd = extraRatio <= 0.001 ? 0 : livingCapUsd * extraRatio
+        const extraCapUsd =
+          tierExtraRatio <= 0.001 ? 0 : Math.round((livingCapUsd * tierExtraRatio) / 1000) * 1000
         const homePriceUsd = housingMode === 'buy' ? plan.homePriceUsd : 0
         const totalRequiredUsd = livingCapUsd + extraCapUsd + homePriceUsd
 
         tiers[tierSpec.id] = {
           tierId: tierSpec.id,
+          disasterKey: tierDisasterKey,
+          minMultiple: scheme.min_multiple,
+          extraRatio: tierExtraRatio,
           plan,
           usTax,
           netAnnualUsd,
@@ -360,11 +390,13 @@ function interpolateLogMultiple(
 export function evaluateCitiesForCapital(params: {
   matrices: CityTierMatrix[]
   capitalUsd: number
-  disasterKey: DisasterCutKey
-  extraRatio: number
+  disasterMode: DisasterRuleMode
+  extraMode: ExtraInvestmentMode
 }): { evaluations: CityAtlasEvaluation[]; summary: AtlasSummary } {
-  const { matrices, capitalUsd, disasterKey, extraRatio } = params
-  const scheme = getScheme(disasterKey)
+  const { matrices, capitalUsd, disasterMode, extraMode } = params
+  const refDisaster = resolveTierDisasterKey(disasterMode, '60')
+  const refScheme = getScheme(refDisaster)
+  const refExtra = resolveTierExtraRatio(extraMode, 0.25)
   const safeCap = Math.max(10_000, capitalUsd)
 
   const counts: Record<AtlasTierKey, number> = {
@@ -425,10 +457,10 @@ export function evaluateCitiesForCapital(params: {
     const activeSnapshot = m.tiers[displayTier]
     const equivMultiple = interpolateLogMultiple(safeCap, c1, c2, c35, c7)
 
-    // Estimate monthly net living allowance supported by safeCap in this city
+    // Estimate monthly net living allowance supported by safeCap in this city AFTER reserving this tier's extra investment rocket
     const investableAfterHome = Math.max(0, safeCap - activeSnapshot.homePriceUsd)
-    const livingCapPool = investableAfterHome / (1 + Math.max(0, extraRatio))
-    const grossAnnualAvail = livingCapPool / scheme.min_multiple
+    const livingCapPool = investableAfterHome / (1 + Math.max(0, activeSnapshot.extraRatio))
+    const grossAnnualAvail = livingCapPool / activeSnapshot.minMultiple
     const taxRateApprox = activeSnapshot.usTax.isApplicable
       ? activeSnapshot.usTax.effectiveRateOnGross
       : 0
@@ -468,7 +500,7 @@ export function evaluateCitiesForCapital(params: {
     [...locked].sort((a, b) => a.gapToNextUsd - b.gapToNextUsd)[0] || null
 
   const grossMonthlyAllUsd =
-    safeCap / (1 + Math.max(0, extraRatio)) / scheme.min_multiple / 12
+    safeCap / (1 + Math.max(0, refExtra)) / refScheme.min_multiple / 12
 
   return {
     evaluations,
@@ -476,7 +508,7 @@ export function evaluateCitiesForCapital(params: {
       totalCities: evaluations.length,
       counts,
       unlockedCount: unlocked.length,
-      minMultiple: scheme.min_multiple,
+      minMultiple: refScheme.min_multiple,
       grossMonthlyAllUsd,
       bestValueCity,
       highestUnlockedCity,
