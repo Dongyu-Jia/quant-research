@@ -218,15 +218,15 @@ export const ASSET_TAX_CATALOG: Record<string, TaxCatalogMeta> = {
   },
   QQQI: {
     ticker: 'QQQI',
-    name: '纳指高息期权增强 ETF',
+    name: '纳指高息期权增强 ETF (95% ROC)',
     short: '期权高息',
-    yieldPct: 0.105,
-    ordShare: 0.35,
+    yieldPct: 0.14,
+    ordShare: 0.05,
     treasuryShare: 0,
-    qualShare: 0.45,
-    rocShare: 0.2,
+    qualShare: 0,
+    rocShare: 0.95,
     sellPriority: 'steady',
-    taxTag: '1256期权+ROC 10.5%',
+    taxTag: '1256期权 · 95%ROC 14.0%',
     color: '#9333EA',
   },
   QLD: {
@@ -311,14 +311,27 @@ export const ASSET_TAX_CATALOG: Record<string, TaxCatalogMeta> = {
     ticker: 'ARCC',
     name: 'Ares Capital (最大蓝筹BDC)',
     short: 'ARCC',
-    yieldPct: 0.09,
+    yieldPct: 0.107,
     ordShare: 1.0,
     treasuryShare: 0,
     qualShare: 0,
     rocShare: 0,
     sellPriority: 'steady',
-    taxTag: '非合格普通分红 9.0%',
+    taxTag: '非合格普通分红 10.7%',
     color: '#EF4444',
+  },
+  OBDC: {
+    ticker: 'OBDC',
+    name: 'Blue Owl Capital (蓝筹外管BDC)',
+    short: 'OBDC',
+    yieldPct: 0.129,
+    ordShare: 1.0,
+    treasuryShare: 0,
+    qualShare: 0,
+    rocShare: 0,
+    sellPriority: 'steady',
+    taxTag: '非合格普通分红 12.9%',
+    color: '#F43F5E',
   },
   MAIN: {
     ticker: 'MAIN',
@@ -350,26 +363,26 @@ export const ASSET_TAX_CATALOG: Record<string, TaxCatalogMeta> = {
     ticker: 'EPD',
     name: 'Enterprise Products (MLP管道)',
     short: 'EPD',
-    yieldPct: 0.068,
-    ordShare: 0.1,
+    yieldPct: 0.06,
+    ordShare: 0.15,
     treasuryShare: 0,
-    qualShare: 0.15,
-    rocShare: 0.75,
+    qualShare: 0,
+    rocShare: 0.85,
     sellPriority: 'steady',
-    taxTag: '75%ROC递延 6.8% (K-1)',
+    taxTag: '85%ROC递延 6.0% (K-1)',
     color: '#C2410C',
   },
   MPLX: {
     ticker: 'MPLX',
     name: 'MPLX LP (高息管道MLP)',
     short: 'MPLX',
-    yieldPct: 0.075,
-    ordShare: 0.1,
+    yieldPct: 0.076,
+    ordShare: 0.15,
     treasuryShare: 0,
-    qualShare: 0.15,
-    rocShare: 0.75,
+    qualShare: 0,
+    rocShare: 0.85,
     sellPriority: 'steady',
-    taxTag: '75%ROC递延 7.5% (K-1)',
+    taxTag: '85%ROC递延 7.6% (K-1)',
     color: '#9A3412',
   },
   MO: {
@@ -497,22 +510,34 @@ export function allocatePortfolioByAccountBudgets(
   }))
 
   // 1) Fill Traditional 401(k)/IRA with highest ordinary/tax-drag yield first
-  const taxDragScore = (h: HoldingItem) =>
-    h.yieldPct * (h.ordShare * 3.0 + h.treasuryShare * 2.0 + h.qualShare * 0.9 + h.rocShare * 0.3) +
-    (h.isCollectible ? 0.015 : 0)
+  //    CRITICAL IRS RULES:
+  //    - NEVER put K-1 MLPs (EPD, MPLX) into 401k/IRA/Roth (UBTI > $1,000 triggers Form 990-T up to 37% tax!).
+  //    - Keep QQQI in Taxable by default (95% ROC yrs 1-7 + 0% LTCG bracket; putting in 401k turns LTCG into ordinary income!).
+  const isK1Mlp = (tk: string) => tk === 'EPD' || tk === 'MPLX'
+  const taxDragScore = (h: HoldingItem) => {
+    if (isK1Mlp(h.ticker)) return -999
+    if (h.ticker === 'QQQI') return -50 // Keep QQQI in Taxable unless user explicitly overrides
+    return (
+      h.yieldPct * (h.ordShare * 3.0 + h.treasuryShare * 2.0 + h.qualShare * 0.9 + h.rocShare * 0.1) +
+      (h.isCollectible ? 0.015 : 0)
+    )
+  }
 
   let rem401k = cap401k
   const order401k = [...alloc].sort((a, b) => taxDragScore(b.h) - taxDragScore(a.h))
   for (const item of order401k) {
     if (rem401k <= 0) break
+    if (taxDragScore(item.h) < 0) continue
     const take = Math.min(item.taxable, rem401k)
     item.k401 += take
     item.taxable -= take
     rem401k -= take
   }
 
-  // 2) Fill Roth with highest growth / remaining yield assets
+  // 2) Fill Roth with highest uncapped compounding growth first (NEVER K-1 MLPs; keep QQQI in Taxable so Roth keeps uncapped growth!)
   const rothScore = (h: HoldingItem) => {
+    if (isK1Mlp(h.ticker)) return -999
+    if (h.ticker === 'QQQI') return -50
     const growthBonus =
       h.ticker === 'QLD'
         ? 10
@@ -527,13 +552,14 @@ export function allocatePortfolioByAccountBudgets(
         : h.sellPriority === 'growth'
         ? 5
         : 0
-    return growthBonus + h.yieldPct * 25
+    return growthBonus + h.yieldPct * 20
   }
 
   let remRoth = capRoth
   const orderRoth = [...alloc].sort((a, b) => rothScore(b.h) - rothScore(a.h))
   for (const item of orderRoth) {
     if (remRoth <= 0) break
+    if (rothScore(item.h) < 0) continue
     const take = Math.min(item.taxable, remRoth)
     item.roth += take
     item.taxable -= take
@@ -1226,6 +1252,111 @@ export interface TaxPlanResult {
   totalTaxPlusHealthUsd: number
   // Per-holding breakdown
   holdingRows: HoldingIncomeRow[]
+}
+
+export function calcAnnualFederalAndStateTax(params: {
+  stateId: UsStateId
+  household: HouseholdConfig
+  ordIncomeUsd: number // Ordinary income: Roth conversion + non-qualified divs + taxable non-ROC
+  prefIncomeUsd: number // LTCG + Qualified dividends (0% / 15% / 20% stacked on ordinary)
+  treasuryIntUsd?: number // State-exempt US Treasury interest (included inside ordIncomeUsd if applicable)
+  trad401kConversionOrDrawUsd?: number // Exempt from IL 4.95% state tax & Federal 3.8% NIIT!
+  realizedLtcgOnlyUsd?: number // Used for WA 7% cap-gains excise (> $270k)
+}): {
+  agiUsd: number
+  netFederalTaxUsd: number
+  federalOrdTaxUsd: number
+  federalPrefTaxUsd: number
+  niitTaxUsd: number
+  childTaxCreditUsd: number
+  stateLocalTaxUsd: number
+  totalTaxUsd: number
+} {
+  const {
+    stateId,
+    household,
+    ordIncomeUsd,
+    prefIncomeUsd,
+    treasuryIntUsd = 0,
+    trad401kConversionOrDrawUsd = 0,
+    realizedLtcgOnlyUsd = prefIncomeUsd,
+  } = params
+  const filing = household.filingStatus
+  const fedStdDed = filing === 'mfj' ? 32_200 : 16_100
+  const niitThr = filing === 'mfj' ? 250_000 : 200_000
+
+  const safeOrd = Math.max(0, ordIncomeUsd)
+  const safePref = Math.max(0, prefIncomeUsd)
+  const agiUsd = safeOrd + safePref
+
+  const taxableOrd = Math.max(0, safeOrd - fedStdDed)
+  const remDed = Math.max(0, fedStdDed - safeOrd)
+  const taxablePref = Math.max(0, safePref - remDed)
+
+  const federalOrdTaxUsd = calcProgressiveTax(taxableOrd, FED_ORD[filing])
+  const federalPrefTaxUsd =
+    calcProgressiveTax(taxableOrd + taxablePref, FED_LTCG[filing]) -
+    calcProgressiveTax(taxableOrd, FED_LTCG[filing])
+
+  // 401k/IRA distributions & Roth conversions are exempt from Form 8960 3.8% NIIT (IRC §1411(c)(5))
+  const niiUsd = Math.max(0, agiUsd - Math.max(0, trad401kConversionOrDrawUsd))
+  const niitTaxUsd = Math.min(niiUsd, Math.max(0, agiUsd - niitThr)) * 0.038
+
+  const rawFedBeforeCtc = federalOrdTaxUsd + federalPrefTaxUsd
+  const ctcThreshold = filing === 'mfj' ? 400_000 : 200_000
+  const maxCtc = household.children * 2_300
+  const phaseoutSteps = Math.ceil(Math.max(0, agiUsd - ctcThreshold) / 1_000)
+  const eligibleCtc = Math.max(0, maxCtc - phaseoutSteps * 50)
+  const childTaxCreditUsd = Math.min(rawFedBeforeCtc, eligibleCtc)
+  const netFederalTaxUsd = Math.max(0, rawFedBeforeCtc - childTaxCreditUsd) + niitTaxUsd
+
+  const stateAgi = Math.max(0, agiUsd - Math.max(0, treasuryIntUsd))
+  let stTax = 0
+  if (stateId === 'CA') {
+    const caDed = filing === 'mfj' ? 11_080 : 5_540
+    const caRaw = calcProgressiveTax(Math.max(0, stateAgi - caDed), CA_BRACKETS[filing])
+    const caDepCredit = stateAgi < 490_000 ? household.children * 491 : 0
+    stTax = Math.max(0, caRaw - caDepCredit)
+  } else if (stateId === 'NY_NYC') {
+    const nyDed = filing === 'mfj' ? 16_050 : 8_000
+    const nyTaxable = Math.max(0, stateAgi - nyDed)
+    stTax =
+      calcProgressiveTax(nyTaxable, NY_STATE_BRACKETS[filing]) +
+      calcProgressiveTax(nyTaxable, NYC_LOCAL_BRACKETS[filing])
+  } else if (stateId === 'WA') {
+    stTax = Math.max(0, realizedLtcgOnlyUsd - 270_000) * 0.07
+  } else if (stateId === 'AZ') {
+    const azDed = filing === 'mfj' ? 32_200 : 16_100
+    stTax = Math.max(0, stateAgi - azDed) * 0.025
+  } else if (stateId === 'IL') {
+    const ilStateAgi = Math.max(0, stateAgi - Math.max(0, trad401kConversionOrDrawUsd))
+    const ilEx = household.size * 2_925
+    stTax = Math.max(0, ilStateAgi - ilEx) * 0.0495
+  } else if (stateId === 'GA') {
+    const gaDed = (filing === 'mfj' ? 24_000 : 12_000) + household.children * 4_000
+    stTax = Math.max(0, stateAgi - gaDed) * 0.0519
+  } else if (stateId === 'HI') {
+    const hiDed = filing === 'mfj' ? 8_800 : 4_400
+    const hiOrdBase = Math.max(0, Math.max(0, safeOrd - treasuryIntUsd) - hiDed)
+    const hiRemDed = Math.max(0, hiDed - Math.max(0, safeOrd - treasuryIntUsd))
+    const hiLtcgTaxable = Math.max(0, safePref - hiRemDed)
+    const hiOrdTax = calcProgressiveTax(hiOrdBase, HI_BRACKETS[filing])
+    const hiLtcgAtOrd = calcProgressiveTax(hiOrdBase + hiLtcgTaxable, HI_BRACKETS[filing]) - hiOrdTax
+    stTax = hiOrdTax + Math.min(hiLtcgAtOrd, hiLtcgTaxable * 0.0725)
+  } else {
+    stTax = 0
+  }
+
+  return {
+    agiUsd: Math.round(agiUsd),
+    netFederalTaxUsd: Math.round(netFederalTaxUsd),
+    federalOrdTaxUsd: Math.round(federalOrdTaxUsd),
+    federalPrefTaxUsd: Math.round(federalPrefTaxUsd),
+    niitTaxUsd: Math.round(niitTaxUsd),
+    childTaxCreditUsd: Math.round(childTaxCreditUsd),
+    stateLocalTaxUsd: Math.round(stTax),
+    totalTaxUsd: Math.round(netFederalTaxUsd + stTax),
+  }
 }
 
 export function computeFullUsTaxPlan(params: {

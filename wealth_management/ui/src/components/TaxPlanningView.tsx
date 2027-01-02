@@ -20,6 +20,8 @@ import {
   Users,
 } from 'lucide-react'
 import { PlotlyChart } from './PlotlyChart'
+import { RocRothLadderView } from './RocRothLadderView'
+import type { PlacementMode } from '../data/rocRothLadderEngine'
 import {
   allocatePortfolioByAccountBudgets,
   ASSET_TAX_CATALOG,
@@ -125,6 +127,83 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
   const [showAdvancedEditor, setShowAdvancedEditor] = useState<boolean>(false)
   const [rightChartTab, setRightChartTab] = useState<'aca' | 'waterfall'>('aca')
   const [stateChartMetric, setStateChartMetric] = useState<'overall' | 'power' | 'cost'>('overall')
+  const [taxSubTab, setTaxSubTab] = useState<'annual' | 'ladder'>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('taxMode') === 'ladder'
+        ? 'ladder'
+        : 'annual'
+    } catch {
+      return 'annual'
+    }
+  })
+
+  const handleSwitchTaxSubTab = (next: 'annual' | 'ladder') => {
+    setTaxSubTab(next)
+    try {
+      const url = new URL(window.location.href)
+      if (next === 'ladder') url.searchParams.set('taxMode', 'ladder')
+      else url.searchParams.delete('taxMode')
+      window.history.replaceState({}, '', url.toString())
+    } catch {}
+  }
+
+  const handleApplyLadderToSingleYear = (payload: {
+    incomeBaseUsd: number
+    placementMode: PlacementMode
+    alloc: {
+      epdUsd: number
+      mplxUsd: number
+      arccUsd: number
+      obdcUsd: number
+      qqqiUsd: number
+      schdUsd: number
+      xluUsd: number
+    }
+    initial401kUsd: number
+    initialRothUsd: number
+  }) => {
+    const { placementMode, alloc, initial401kUsd, initialRothUsd } = payload
+    const bdcShell = placementMode === 'all_taxable' ? 'taxable' : 'trad401k'
+    const qqqiShell = placementMode === 'bdc_qqqi_in_ret' ? 'trad401k' : 'taxable'
+    const nextHoldings: HoldingItem[] = [
+      buildHoldingFromTicker('EPD', alloc.epdUsd, 'taxable'),
+      buildHoldingFromTicker('MPLX', alloc.mplxUsd, 'taxable'),
+      buildHoldingFromTicker('ARCC', alloc.arccUsd, bdcShell),
+      buildHoldingFromTicker('OBDC', alloc.obdcUsd, bdcShell),
+      buildHoldingFromTicker('QQQI', alloc.qqqiUsd, qqqiShell),
+      buildHoldingFromTicker('SCHD', alloc.schdUsd, 'taxable'),
+      buildHoldingFromTicker('XLU', alloc.xluUsd, 'taxable'),
+    ].filter((h) => h.amountUsd > 0)
+
+    // Add remaining 401k & Roth growth shell + $1.2M Taxable Attack Bucket (BRK-B + QQQ) so total matches the 2-bucket model
+    const used401k = nextHoldings.reduce((s, h) => s + h.trad401kUsd, 0)
+    const rem401k = Math.max(0, initial401kUsd - used401k)
+    const attackQqqTaxable = 700_000
+    const attackBrkTaxable = 500_000
+    nextHoldings.push(
+      normalizeHoldingBuckets(
+        buildHoldingFromTicker('QQQ', attackQqqTaxable + rem401k + initialRothUsd, 'taxable'),
+        attackQqqTaxable,
+        rem401k,
+        initialRothUsd
+      ),
+      buildHoldingFromTicker('BRK-B', attackBrkTaxable, 'taxable')
+    )
+
+    setAutoLocationMode(false)
+    setHoldings(nextHoldings)
+    setBudget401kUsd(nextHoldings.reduce((s, h) => s + h.trad401kUsd, 0))
+    setBudgetRothUsd(nextHoldings.reduce((s, h) => s + h.rothUsd, 0))
+    setTargetNetLivingUsd(105_000)
+    setSellGainRatio(0.2)
+    setExtraSellWhatIfUsd(0)
+    setTrad401kDrawUsd(0)
+    setRothDrawUsd(0)
+    setSyncNotice(
+      `✅ 已从「21 年 ROC+Roth 梯子」导入四板块生息底座（${fmtUsd(payload.incomeBaseUsd, true)}）+ 进攻桶，并按当前摆放模式锁好普通/退休分账`
+    )
+    handleSwitchTaxSubTab('annual')
+  }
 
   // Apply incoming 1-click transfer from Pillar 2 (退休永续)
   const applyRetirementPayload = (latest: SyncedRetirementPayload) => {
@@ -958,6 +1037,77 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
   return (
     <div className="flex-1 bg-canvas text-ink min-w-0">
       <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4">
+        {/* ==================== 0. TOP MODE SWITCHER (Annual Ledger vs 21-Year ROC+Roth Ladder) ==================== */}
+        <div className="rounded-xl bg-surface border border-slate-200/90 px-3 sm:px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2.5 min-w-0">
+          <div className="flex flex-wrap w-full sm:w-auto rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => handleSwitchTaxSubTab('annual')}
+              className={`flex-1 sm:flex-none justify-center px-2.5 sm:px-3 py-1.5 rounded-md transition-all inline-flex items-center gap-1.5 ${
+                taxSubTab === 'annual'
+                  ? 'bg-white text-ink shadow-sm'
+                  : 'text-slate-600 hover:text-ink'
+              }`}
+            >
+              <Landmark className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>单年损益表</span>
+              <span className="hidden sm:inline">&amp; 10州横评</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchTaxSubTab('ladder')}
+              className={`flex-1 sm:flex-none justify-center px-2.5 sm:px-3 py-1.5 rounded-md transition-all inline-flex items-center gap-1.5 ${
+                taxSubTab === 'ladder'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-emerald-800 hover:bg-emerald-50/70'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>21年薅医保模拟</span>
+              <span className="hidden sm:inline">(ROC+Roth梯子)</span>
+            </button>
+          </div>
+
+          {/* Always-handy State & Household selector when inside 21-Year Ladder tab */}
+          {taxSubTab === 'ladder' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <select
+                value={stateId}
+                onChange={(e) => setStateId(e.target.value as UsStateId)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink"
+              >
+                {STATE_ORDER.map((sid) => (
+                  <option key={sid} value={sid}>
+                    {US_STATE_PROFILES[sid].shortLabel}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={householdPreset}
+                onChange={(e) => setHouseholdPreset(e.target.value as HouseholdPreset)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink"
+              >
+                {(['1_single', '2_couple', '3_family', '4_family'] as HouseholdPreset[]).map((hp) => {
+                  const cfg = HOUSEHOLD_PRESETS[hp]
+                  return (
+                    <option key={hp} value={hp}>
+                      {cfg.shortLabel} · 悬崖 ${(cfg.fpl2027 * 4 / 1000).toFixed(0)}k
+                    </option>
+                  )
+                })}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {taxSubTab === 'ladder' ? (
+          <RocRothLadderView
+            stateId={stateId}
+            householdPreset={householdPreset}
+            onApplyToSingleYear={handleApplyLadderToSingleYear}
+          />
+        ) : (
+          <>
         {/* ==================== 1. ULTRA-COMPACT TOP INPUT BAR (Dropdowns + Accounts) ==================== */}
         <section className="rounded-xl bg-surface border border-slate-200/90 p-3.5 sm:p-4 shadow-sm space-y-3.5">
           {/* Row 1: Title + 2 Sleek Dropdowns + Import */}
@@ -1143,7 +1293,7 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
                       </div>
                     </>
                   ) : (
-                    <span className="text-muted">当前 $0；建议优先放入 BDC / QQQI / 美债等高普通税率资产</span>
+                    <span className="text-muted">当前 $0；建议优先放入 BDC / 美债等高普通税率资产（QQQI 与油气 MLP 建议留普通账户）</span>
                   )}
                 </div>
               </div>
@@ -2296,6 +2446,8 @@ export const TaxPlanningView: React.FC<TaxPlanningViewProps> = ({
             )}
           </section>
         </div>
+          </>
+        )}
       </div>
     </div>
   )
