@@ -1,21 +1,59 @@
-# Quant Research · 双轨道开源量化投研与财富管理工作台
+# Quant Research · 复利方舟（Compounding Ark）开源量化投研与个人财税架构
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
 [![FastAPI + React](https://img.shields.io/badge/Stack-FastAPI%20%2B%20React%20%2B%20Plotly-059669.svg)](wealth_management/ui/)
+[![Agent Skill](https://img.shields.io/badge/Agent_Skill-two--bucket--tax--architect-D97706.svg)](.agents/skills/two-bucket-tax-architect/SKILL.md)
 [![Anti-Lookahead Verified](https://img.shields.io/badge/Backtest-Strict%20Point--in--Time-7C3AED.svg)](wealth_management/tests/test_track1_core.py)
 
-一个坚持 **严格无未来函数（Strict Point-in-Time）**、**数学透明可审计** 与 **双轨道物理隔离** 的开源量化投研系统：
+> **核心理念**：个人投资者不要去和 Hedge Fund 卷日内套利——个人的真正结构性优势是 **零赎回压力（双桶复利）+ 制度摩擦现金流洼地 + 个人财税与医保架构优化**。本项目坚持 **严格无未来函数（Strict Point-in-Time）**、**数学透明可审计**，全部回测代码、实时审计脚本与法定税表 100% MIT 开源。
 
-- **Track 1 — `wealth_management/`（中长期财富管理 & 单标的策略实验室）**
-  - **零数据费起步**：完全基于免费官方/公开数据源（`yfinance`、`FRED`、SEC EDGAR XBRL `10-K/10-Q`、Yahoo Finance RSS）。
-  - **1 → 6 完整闭环工作台**：标的池与历史协方差 → 去噪波动率与协方差矩阵（EWMA / GARCH / Ledoit-Wolf / RMT） → 六源预期收益率引擎（反推先验、5Y OLS、SEC 滚动 TTM 基本面估值与 ETF 穿透 P/FCF、机构目标价、LLM 新闻估值、主观目标价）+ **3.1 预测准度审计（Rank IC / RMSE / OOS $R^2$）** → 约束凸优化求解器（无杠杆前沿 / 半凯利 / 全凯利 / 风险平价） → 严格防穿越历史回测 → 一键调仓执行（PaperSim / IBKR `ib_async` / Alpaca）。
-  - **独立 `Playground 单标的研究`**：单标的股价 + 滚动因果趋势线 + `±kσ / ±3σ` 波动上下檐 + 历史 P/E 与 ETF 穿透 P/FCF 百分位 + 阈值突破事件研究（30D / 90D / 1Y 年化收益与期间最高收益） + **6 策略因果实验室（SMA200 缓冲、30D/90D/1Y 单向锁定事件账本含「已兑现 / 已证伪」、融合策略、单事件覆盖）**。
+---
+
+## 🎬 65 秒有声实机演示（Live Narrated Demo）
+
+![复利方舟 · Compounding Ark Live Demo](docs/images/demo_walkthrough.gif)
+
+> 🔊 **[观看 / 下载 1280×720 中文配音高清 MP4](docs/images/demo_walkthrough.mp4)**（GitHub README 仅支持无声 GIF 自动预览，点击 MP4 即可收听完整中文旁白讲解） · 🌐 **[在线体验：全球 41 城退休护照](https://retirement-passport.wealth-mgmt.workers.dev/)** · 🗺️ **[在线体验：等退休金额图 (Iso-Capital Atlas)](https://retirement-passport.wealth-mgmt.workers.dev/atlas)**
+
+---
+
+## 🧠 开源 Agent Skill：`two-bucket-tax-architect`（只给方法论与实时脚本，不给死结论）
+
+市场估值、分红率与税阶年年变化，写死的股票推荐都会过时。我们把完整的 **4 阶段量化评估与美国财税回测方法论 + 3 个可复现 CLI 脚本 + 2026/2027 联邦/10 州法定税表与 ACA 规则库** 打包成了标准 Agent Skill（[`.agents/skills/two-bucket-tax-architect/`](.agents/skills/two-bucket-tax-architect/SKILL.md)），兼容 **Antigravity / Claude Code / Cursor / Codex**：
+
+```bash
+# 一键安装 Skill（或直接克隆本仓库）
+npx skills add Dongyu-Jia/quant-research
+
+# 阶段 1：实时审计任意标的真实派现率、7年分红稳定性、手工 DRIP、P/B 估值、历次股灾回撤与相关性
+python3 .agents/skills/two-bucket-tax-architect/scripts/audit_assets.py \
+  --tickers EPD MPLX ARCC OBDC QQQI SCHD XLU --benchmarks SPY QQQ BRK-B GLD
+
+# 阶段 2：对照「孤立最大夏普」vs「双桶最小本金目标函数」及 24 年死现金拖累回测
+python3 .agents/skills/two-bucket-tax-architect/scripts/optimize_two_bucket.py \
+  --min-seg 0.05 --max-seg 0.35 --total-wealth 2500000 --annual-spend 100000
+
+# 阶段 3：纯 Python 3 零依赖模拟 21 年 ROC 基数消耗 + Roth 5 年转换梯子 + 全美 10 州税 + ACA 400% 悬崖
+python3 .agents/skills/two-bucket-tax-architect/scripts/simulate_two_bucket_tax.py \
+  --state WA --household 3_family --age 40 --placement bdc_in_ret --solve-max-base
+```
+
+---
+
+## 系统架构总览
+
+- **Track 1 — `wealth_management/` & `retirement_buckets/`（个人全周期财富管理 · 退休永续 · 美国财税规划）**
+  - **Pillar 1 · 财富增厚工作台 + `Playground` 单标的实验室**：零数据费起步（`yfinance`、`FRED`、SEC EDGAR XBRL `10-K/10-Q`、Yahoo RSS），涵盖去噪协方差、六源预期收益 + 3.1 准度审计、约束凸优化、严格防穿越回测、PaperSim / IBKR / Alpaca 执行，以及 6 策略单标的事件账本实验室。
+  - **Pillar 2 · 退休永续 + 退休护照 + 41 城等退休金额图**：2000–2026 滚动大萧条周期压测，支持 41 座全球热门城市 4 档生活水准对比、固定本金档位跃迁沙盘与长按海报分享。
+  - **Pillar 3 · 美国退休税收与医保规划（100% 前端实时计算）**：
+    - **单年损益表 & 全美 10 州横评**：普通 / 401(k) / Roth 自动最优分账、ACA 400% 悬崖雷达、买车/大额消费额外卖股测试、二人 vs 三口之家对照，以及 **税保后等效购买力 × 中餐与华人社区四象限**。
+    - **21 年极限省税 + 薅奥巴马医保模拟（ROC + Roth 5 年梯子）**：一键切换三种分账模式、自动求解 20 年不断崖最优生息底座上限、逐年追踪 ROC 成本基数归零与 59.5 岁 Roth 金库解封。
 - **Track 2 — `microstructure/`（市场微结构与高确定性套利研究）**
   - 与 Track 1 **100% 物理隔离**（独立虚拟环境、独立 `.env`、零跨模块导入、单元测试自动守护）。
   - 面向分钟级/尾盘集合竞价/波动率做市与期权 VRP 的实证检验框架，内置 **Databento 美元预算硬上限保护**、**真实 `bbo-1m` 买卖价差成本模型** 与 **SEC 8-K 精确到秒的逆向选择过滤**。
 
-> **免责声明**：本项目仅用于量化研究、金融工程教学与回测方法论验证，不构成任何投资建议。实盘接入前请务必先使用内置 `PaperSim` 或券商 Paper 模拟盘完整验证。
+> **免责声明**：本项目仅用于量化研究、金融工程教学与回测方法论验证，不构成任何投资或税务建议。实盘接入前请务必使用内置 `PaperSim` 或券商模拟盘完整验证，税务决策请结合自身情况咨询执业 CPA。
 
 ---
 
@@ -94,8 +132,10 @@ docker compose up -d --build
 
 ```text
 quant-research/
-├── README.md                          # 项目总览与快速启动
+├── README.md                          # 项目总览、实机演示与快速启动
 ├── LICENSE                            # MIT 开源协议
+├── .agents/skills/
+│   └── two-bucket-tax-architect/      # 开源 Agent Skill：4阶段方法论、实时审计/双桶优化/21年财税 CLI & 法定规则表
 ├── .env.example                       # Track 1 环境变量模板（真实 .env 已严格 gitignore）
 ├── Dockerfile / docker-compose.yml    # 多阶段生产镜像与私有内网 IB Gateway 编排
 ├── docs/
@@ -104,11 +144,12 @@ quant-research/
 │   ├── 01_quant_foundations.md        # 核心量化公式笔记
 │   ├── 02_data_architecture.md        # 双轨道数据分层与防坑指南
 │   ├── 03_cloud_deployment_and_ibkr.md# 云端部署与实盘风控接入
-│   └── images/                        # 界面实拍 Demo 截图
+│   └── images/                        # 实机演示视频 (MP4/GIF) 与界面实拍 Demo 截图
 ├── scripts/
 │   ├── run_wealth_ui.sh               # 本地一键启动脚本
 │   └── deploy_gcp_cloudrun.sh         # Google Cloud Run 部署脚本
-├── wealth_management/                 # Track 1：中长期财富管理 + Playground 单标的研究
+├── retirement_buckets/                # Pillar 2：双桶退休永续回测、41城生活档位与压测脚本
+├── wealth_management/                 # Track 1：财富增厚 + 退休护照/等金额图 + 美国税收规划工作台
 │   ├── api/                           # FastAPI 路由、Pydantic Schema、可选 Basic Auth 中间件
 │   ├── data/                          # yfinance、FRED、SEC EDGAR、Yahoo RSS、标的池
 │   ├── models/                        # 去噪协方差、六源 μ、准度审计、PIT 估值、凸优化、Playground
