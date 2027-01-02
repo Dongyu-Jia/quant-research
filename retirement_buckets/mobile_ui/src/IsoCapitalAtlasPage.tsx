@@ -61,16 +61,16 @@ export default function IsoCapitalAtlasPage() {
   }, [])
 
   const [currency, setCurrency] = useState<CurrencyMode>(() =>
-    initialParams.get('cur') === 'USD' ? 'USD' : 'CNY'
+    initialParams.get('cur') === 'CNY' ? 'CNY' : 'USD'
   )
 
-  // Default capital: ¥300万 (3M RMB) for CNY or $3M for USD
+  // Default capital: $3M USD (or ¥300万 if explicitly opened with ?cur=CNY)
   const [capitalUsd, setCapitalUsd] = useState<number>(() => {
     const rawUsd = Number(initialParams.get('usd'))
     if (Number.isFinite(rawUsd) && rawUsd >= 50_000) return rawUsd
     const rawWan = Number(initialParams.get('wan'))
     if (Number.isFinite(rawWan) && rawWan >= 50) return (rawWan * 10_000) / USD_TO_CNY
-    return initialParams.get('cur') === 'USD' ? 3_000_000 : 3_000_000 / USD_TO_CNY
+    return initialParams.get('cur') === 'CNY' ? 3_000_000 / USD_TO_CNY : 3_000_000
   })
 
   const [housingMode, setHousingMode] = useState<HousingMode>(() =>
