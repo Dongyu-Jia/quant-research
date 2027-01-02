@@ -1,0 +1,69 @@
+{
+  "meta": {
+    "dataset": "us-federal-state-tax-and-aca-statutory-rules",
+    "tax_years": "2026-2027",
+    "license": "MIT",
+    "purpose": "Pure open-source statutory tax brackets, ACA 400% FPL cliff schedules, CMS age rating curve, and 10-state tax/benchmark parameters. Contains NO hardcoded stock picks — pair with scripts/audit_assets.py for live market data."
+  },
+  "federal_2026_2027": {
+    "standard_deduction": { "mfj": 32200, "single": 16100 },
+    "ordinary_brackets": {
+      "mfj": [[23850, 0.10], [96950, 0.12], [206700, 0.22], [394600, 0.24], [501050, 0.32], [751600, 0.35], [null, 0.37]],
+      "single": [[11925, 0.10], [48475, 0.12], [103350, 0.22], [197300, 0.24], [250525, 0.32], [626350, 0.35], [null, 0.37]]
+    },
+    "ltcg_qualified_brackets": {
+      "mfj": [[96700, 0.0], [600050, 0.15], [null, 0.20]],
+      "single": [[48350, 0.0], [533400, 0.15], [null, 0.20]]
+    },
+    "niit_3_8_pct_magi_threshold": { "mfj": 250000, "single": 200000 },
+    "child_tax_credit_per_child": 2300,
+    "child_tax_credit_phaseout_magi": { "mfj": 400000, "single": 200000 },
+    "ubti_ira_form_990t_threshold": 1000
+  },
+  "aca_2027": {
+    "hhs_fpl_contiguous_48": {
+      "1_single": 15960,
+      "2_couple": 21640,
+      "3_family": 27320,
+      "4_family": 33000
+    },
+    "cliff_400_pct_fpl_contiguous_48": {
+      "1_single": 63840,
+      "2_couple": 86560,
+      "3_family": 109280,
+      "4_family": 132000
+    },
+    "rev_proc_2025_25_applicable_pct_breakpoints": [
+      { "fpl_pct_min": 0, "fpl_pct_max": 133, "pct_min": 0.021, "pct_max": 0.021 },
+      { "fpl_pct_min": 133, "fpl_pct_max": 150, "pct_min": 0.0314, "pct_max": 0.0419 },
+      { "fpl_pct_min": 150, "fpl_pct_max": 200, "pct_min": 0.0419, "pct_max": 0.066 },
+      { "fpl_pct_min": 200, "fpl_pct_max": 250, "pct_min": 0.066, "pct_max": 0.0844 },
+      { "fpl_pct_min": 250, "fpl_pct_max": 300, "pct_min": 0.0844, "pct_max": 0.0996 },
+      { "fpl_pct_min": 300, "fpl_pct_max": 400, "pct_min": 0.0996, "pct_max": 0.0996 }
+    ],
+    "cms_age_rating_curve": {
+      "21": 1.0,
+      "25": 1.004,
+      "30": 1.135,
+      "35": 1.222,
+      "40": 1.278,
+      "45": 1.444,
+      "50": 1.786,
+      "55": 2.23,
+      "60": 2.714,
+      "64": 3.0
+    }
+  },
+  "states_10_profiles": {
+    "WA": { "name": "Washington (Seattle)", "income_tax": "0% (7% LTCG excise > $270k)", "slcsp_age40_mo": 590, "state_aca_bonus_adult_mo_250fpl": 55, "kids_free_fpl": 215, "kids_low_fpl": 317, "kids_low_mo": 25, "col_index": 1.18, "medicaid_expansion": true },
+    "TX": { "name": "Texas (Houston/Austin)", "income_tax": "0%", "slcsp_age40_mo": 560, "state_aca_bonus_adult_mo_250fpl": 0, "kids_free_fpl": 144, "kids_low_fpl": 206, "kids_low_mo": 15, "col_index": 0.96, "medicaid_expansion": false },
+    "NV": { "name": "Nevada (Las Vegas)", "income_tax": "0%", "slcsp_age40_mo": 545, "state_aca_bonus_adult_mo_250fpl": 0, "kids_free_fpl": 165, "kids_low_fpl": 205, "kids_low_mo": 20, "col_index": 0.98, "medicaid_expansion": true },
+    "FL": { "name": "Florida (Miami/Orlando)", "income_tax": "0%", "slcsp_age40_mo": 645, "state_aca_bonus_adult_mo_250fpl": 0, "kids_free_fpl": 140, "kids_low_fpl": 215, "kids_low_mo": 20, "col_index": 1.06, "medicaid_expansion": false },
+    "AZ": { "name": "Arizona (Phoenix)", "income_tax": "2.5% flat", "slcsp_age40_mo": 535, "state_aca_bonus_adult_mo_250fpl": 0, "kids_free_fpl": 147, "kids_low_fpl": 225, "kids_low_mo": 25, "col_index": 0.99, "medicaid_expansion": true },
+    "IL": { "name": "Illinois (Chicago)", "income_tax": "4.95% flat (401k/IRA distributions & conversions exempt)", "slcsp_age40_mo": 575, "state_aca_bonus_adult_mo_250fpl": 0, "kids_free_fpl": 147, "kids_low_fpl": 318, "kids_low_mo": 30, "col_index": 1.03, "medicaid_expansion": true },
+    "GA": { "name": "Georgia (Atlanta)", "income_tax": "5.19% flat", "slcsp_age40_mo": 565, "state_aca_bonus_adult_mo_250fpl": 0, "kids_free_fpl": 140, "kids_low_fpl": 252, "kids_low_mo": 20, "col_index": 0.95, "medicaid_expansion": true },
+    "HI": { "name": "Hawaii (Honolulu)", "income_tax": "1.4%-11% (7.25% LTCG cap; 1.15x FPL)", "slcsp_age40_mo": 615, "state_aca_bonus_adult_mo_250fpl": 0, "kids_free_fpl": 313, "kids_low_fpl": 313, "kids_low_mo": 0, "col_index": 1.32, "medicaid_expansion": true, "fpl_multiplier": 1.15 },
+    "CA": { "name": "California (SF/LA)", "income_tax": "1%-13.3% (no LTCG preference)", "slcsp_age40_mo": 655, "state_aca_bonus_adult_mo_250fpl": 0, "kids_free_fpl": 266, "kids_low_fpl": 266, "kids_low_mo": 0, "col_index": 1.38, "medicaid_expansion": true },
+    "NY_NYC": { "name": "New York City (NY+NYC)", "income_tax": "4%-10.3% NY + 3.08%-3.88% NYC", "slcsp_age40_mo": 810, "state_aca_bonus_adult_mo_250fpl": 0, "kids_free_fpl": 222, "kids_low_fpl": 405, "kids_low_mo": 30, "col_index": 1.55, "medicaid_expansion": true }
+  }
+}

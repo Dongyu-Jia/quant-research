@@ -216,11 +216,15 @@ def simulate(
     bridge_gain_ratio: float,
     post595_roth_pull: float,
     weights: Tuple[float, float, float, float] = (0.35, 0.25, 0.25, 0.15),
+    yields: Tuple[float, float, float, float] = (0.065, 0.114, 0.140, 0.030),
+    roc_shares: Tuple[float, float] = (0.85, 0.95),
     years: int = 21,
 ) -> Dict:
     hh = HOUSEHOLDS[household_id]
     w_sum = sum(max(0.0, x) for x in weights) or 1.0
     w_og, w_bdc, w_qqqi, w_def = [max(0.0, x) / w_sum for x in weights]
+    y_og, y_bdc, y_qqqi, y_def = yields
+    og_roc_pct, q_roc_pct = roc_shares
 
     og_usd = round(income_base * w_og)
     bdc_usd = round(income_base * w_bdc)
@@ -232,10 +236,10 @@ def simulate(
 
     og_basis = float(og_usd)
     qqqi_basis = float(qqqi_usd) if qqqi_taxable else 0.0
-    og_div = og_usd * 0.065
-    bdc_div = bdc_usd * 0.114
-    qqqi_div = qqqi_usd * 0.140
-    def_div = def_usd * 0.030
+    og_div = og_usd * y_og
+    bdc_div = bdc_usd * y_bdc
+    qqqi_div = qqqi_usd * y_qqqi
+    def_div = def_usd * y_def
     atk_div = float(attack_div)
 
     trad_401k = float(init_401k)
@@ -246,25 +250,25 @@ def simulate(
     for yr in range(1, years + 1):
         age = start_age + yr - 1
 
-        og_roc_pot = og_div * 0.85
+        og_roc_pot = og_div * og_roc_pct
         if og_basis >= og_roc_pot:
             og_roc, og_basis, og_ord, og_ltcg = og_roc_pot, og_basis - og_roc_pot, og_div - og_roc_pot, 0.0
         elif og_basis > 0:
-            og_roc, og_basis, og_ord = og_basis, 0.0, og_div * 0.15
+            og_roc, og_basis, og_ord = og_basis, 0.0, og_div * (1.0 - og_roc_pct)
             og_ltcg = max(0.0, og_div - og_roc - og_ord)
         else:
-            og_roc, og_ord, og_ltcg = 0.0, og_div * 0.15, og_div * 0.85
+            og_roc, og_ord, og_ltcg = 0.0, og_div * (1.0 - og_roc_pct), og_div * og_roc_pct
 
         q_roc, q_ord, q_ltcg = 0.0, 0.0, 0.0
         if qqqi_taxable and qqqi_usd > 0:
-            q_roc_pot = qqqi_div * 0.95
+            q_roc_pot = qqqi_div * q_roc_pct
             if qqqi_basis >= q_roc_pot:
                 q_roc, qqqi_basis, q_ord = q_roc_pot, qqqi_basis - q_roc_pot, qqqi_div - q_roc_pot
             elif qqqi_basis > 0:
-                q_roc, qqqi_basis, q_ord = qqqi_basis, 0.0, qqqi_div * 0.05
+                q_roc, qqqi_basis, q_ord = qqqi_basis, 0.0, qqqi_div * (1.0 - q_roc_pct)
                 q_ltcg = max(0.0, qqqi_div - q_roc - q_ord)
             else:
-                q_roc, q_ord, q_ltcg = 0.0, qqqi_div * 0.05, qqqi_div * 0.95
+                q_roc, q_ord, q_ltcg = 0.0, qqqi_div * (1.0 - q_roc_pct), qqqi_div * q_roc_pct
 
         bdc_ord = bdc_div if bdc_taxable else 0.0
         taxable_cash = og_div + def_div + atk_div + (qqqi_div if qqqi_taxable else 0.0) + (bdc_div if bdc_taxable else 0.0)
@@ -374,15 +378,22 @@ def main() -> None:
     p.add_argument("--bridge-sell", type=float, default=40_000.0)
     p.add_argument("--bridge-gain", type=float, default=0.20)
     p.add_argument("--post595-roth", type=float, default=50_000.0)
+    p.add_argument("--weights", default="0.35,0.25,0.25,0.15", help="Comma-separated weights: oilGas,bdc,optInc,defDiv")
+    p.add_argument("--yields", default="0.065,0.114,0.140,0.030", help="Comma-separated annual cash yields for the 4 segments")
+    p.add_argument("--roc-shares", default="0.85,0.95", help="Comma-separated ROC shares for oilGas and optInc")
     p.add_argument("--json", action="store_true", help="Emit JSON output")
     args = p.parse_args()
 
+    w_tuple = tuple(float(x) for x in args.weights.split(","))
+    y_tuple = tuple(float(x) for x in args.yields.split(","))
+    r_tuple = tuple(float(x) for x in args.roc_shares.split(","))
     common = dict(
         state_id=args.state, household_id=args.household, placement=args.placement,
         target_magi=args.target_magi, attack_div=args.attack_div,
         init_401k=args.trad_401k, init_roth=args.roth, start_age=args.age,
         bridge_sell=args.bridge_sell, bridge_gain_ratio=args.bridge_gain,
         post595_roth_pull=args.post595_roth,
+        weights=w_tuple, yields=y_tuple, roc_shares=r_tuple,
     )
     base = solve_max_safe_base(**common) if args.solve_max_base else args.base
     res = simulate(income_base=base, **common)
