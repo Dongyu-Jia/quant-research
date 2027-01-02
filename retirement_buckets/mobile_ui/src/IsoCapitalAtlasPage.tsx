@@ -29,6 +29,7 @@ import {
   MAX_EXTRA_INCOME_USD,
   buildCityTierMatrices,
   capitalUsdToSlider,
+  computeCityTierGapAnalysis,
   computeCustomCityUpgradePlan,
   evaluateCitiesForCapital,
   extraIncomeUsdToSlider,
@@ -181,6 +182,18 @@ export default function IsoCapitalAtlasPage() {
       paceMode,
     })
   }, [detailEv, capitalUsd, detailChosenTier, paceMode])
+
+  const detailTierGapAnalysis = useMemo(() => {
+    if (!detailEv) return null
+    return computeCityTierGapAnalysis({
+      countryId: detailEv.country.id,
+      cityId: detailEv.city.id,
+      housingMode,
+      usFilingStatus,
+      annualExtraIncomeUsd,
+      currency,
+    })
+  }, [detailEv, housingMode, usFilingStatus, annualExtraIncomeUsd, currency])
 
   const openCityModal = (cityId: string) => {
     setSelectedCityId(cityId)
@@ -1125,6 +1138,138 @@ export default function IsoCapitalAtlasPage() {
                   <span>用此配置打开完整退休护照（看27年回测与持仓）</span>
                   <ArrowUpRight className="w-4 h-4" />
                 </a>
+
+                {/* BOTTOM ANALYSIS: Default Extra-Investment Years Between Lifestyle Tiers in THIS City */}
+                {detailTierGapAnalysis && (() => {
+                  const useHist = paceMode === 'historical_avg'
+                  const fmtGap = (y: number | null) =>
+                    y === null ? '>100年' : y <= 0.05 ? '0年' : y < 10 ? `${y.toFixed(1)}年` : `${Math.round(y)}年`
+                  const primaryTotal = useHist
+                    ? detailTierGapAnalysis.totalStepUpHistoricalAvg
+                    : detailTierGapAnalysis.totalStepUpConservative
+                  const altTotal = useHist
+                    ? detailTierGapAnalysis.totalStepUpConservative
+                    : detailTierGapAnalysis.totalStepUpHistoricalAvg
+                  const primaryDirect = useHist
+                    ? detailTierGapAnalysis.directX1ToX7HistoricalAvg
+                    : detailTierGapAnalysis.directX1ToX7Conservative
+                  const maxStepYrs = Math.max(
+                    10,
+                    ...detailTierGapAnalysis.steps.map((s) =>
+                      (useHist ? s.yearsHistoricalAvg : s.yearsConservative) ?? 50
+                    )
+                  )
+                  return (
+                    <div className="rounded-2xl bg-[#0F1E33] border border-sky-200/18 p-3.5 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-[12.5px] font-black text-white">
+                            ⏳ {detailEv.city.name}各生活水平之间隔了多少年
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            假设刚好踩中各档默认门槛（含默认额外投资），靠纯复利跨到下一档所需年限
+                          </div>
+                        </div>
+                        <span className="rounded-full bg-sky-400/15 border border-sky-300/30 px-2 py-0.5 text-[9.5px] font-bold text-sky-200 shrink-0">
+                          {useHist ? '历史中枢' : '2000保守'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-2">
+                        {detailTierGapAnalysis.steps.map((st) => {
+                          const yMain = useHist ? st.yearsHistoricalAvg : st.yearsConservative
+                          const yAlt = useHist ? st.yearsConservative : st.yearsHistoricalAvg
+                          const barPct =
+                            yMain === null
+                              ? 100
+                              : Math.max(6, Math.min(100, (yMain / maxStepYrs) * 100))
+                          return (
+                            <div
+                              key={`${st.fromTier}-${st.toTier}`}
+                              className="rounded-xl bg-black/28 border border-white/8 px-3 py-2 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 text-[11px] font-black min-w-0">
+                                  <span style={{ color: st.fromColor }}>
+                                    {st.fromEmoji} {st.fromLabel}
+                                    <span className="text-[9.5px] font-bold opacity-80">
+                                      (+{st.fromExtraPct}%)
+                                    </span>
+                                  </span>
+                                  <span className="text-slate-500">→</span>
+                                  <span style={{ color: st.toColor }}>
+                                    {st.toEmoji} {st.toLabel}
+                                    <span className="text-[9.5px] font-bold opacity-80">
+                                      (+{st.toExtraPct}%)
+                                    </span>
+                                  </span>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <span
+                                    className="text-[14px] font-black num"
+                                    style={{ color: st.toColor }}
+                                  >
+                                    {fmtGap(yMain)}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${barPct}%`,
+                                    background: `linear-gradient(90deg, ${st.fromColor}, ${st.toColor})`,
+                                  }}
+                                />
+                              </div>
+
+                              <div className="flex items-center justify-between text-[9.5px] text-slate-400 num">
+                                <span>
+                                  {formatAxisCapital(st.fromReqUsd, currency)} →{' '}
+                                  {formatAxisCapital(st.toReqUsd, currency)}
+                                  {st.ratioMult > 0 ? `（${st.ratioMult.toFixed(1)}×）` : ''}
+                                </span>
+                                <span>
+                                  {useHist ? '2000保守 ' : '历史中枢 '}
+                                  {fmtGap(yAlt)}
+                                </span>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+
+                      {/* Full Ladder Summary */}
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="rounded-xl bg-white/[0.04] border border-white/8 px-2.5 py-2">
+                          <div className="text-[9.5px] text-slate-400">平民 → 大富豪（逐级全程）</div>
+                          <div className="text-[15px] font-black text-[#FFDF6B] num mt-0.5">
+                            {fmtGap(primaryTotal)}
+                          </div>
+                          <div className="text-[9.5px] text-slate-400 num">
+                            不换档硬憋直冲 {fmtGap(primaryDirect)}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-white/[0.04] border border-white/8 px-2.5 py-2">
+                          <div className="text-[9.5px] text-slate-400">
+                            {useHist ? '2000股灾保守口径全程' : '历史稳健中枢口径全程'}
+                          </div>
+                          <div className="text-[15px] font-black text-sky-200 num mt-0.5">
+                            {fmtGap(altTotal)}
+                          </div>
+                          <div className="text-[9.5px] text-slate-400">
+                            {housingMode === 'buy' ? '当前：全款买房口径' : '当前：租房自由口径'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-sky-500/10 border border-sky-400/20 px-2.5 py-2 text-[10.5px] text-sky-100/90 leading-relaxed">
+                        💡 {detailTierGapAnalysis.insightText}
+                      </div>
+                    </div>
+                  )
+                })()}
               </div>
             </div>
           </div>

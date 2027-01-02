@@ -885,6 +885,217 @@ export function computeCustomCityUpgradePlan(params: {
   }
 }
 
+export interface DefaultTierGapStep {
+  fromTier: LifestyleTierId
+  toTier: LifestyleTierId
+  fromLabel: string
+  toLabel: string
+  fromEmoji: string
+  toEmoji: string
+  fromColor: string
+  toColor: string
+  fromExtraPct: number
+  toExtraPct: number
+  fromReqUsd: number
+  toReqUsd: number
+  ratioMult: number
+  /** Years under active compounding pace (default 2000 conservative) */
+  yearsConservative: number | null
+  /** Years under historical moderate midpoint pace for transparent range comparison */
+  yearsHistoricalAvg: number | null
+}
+
+export interface CityTierGapAnalysis {
+  steps: DefaultTierGapStep[]
+  totalStepUpConservative: number | null
+  totalStepUpHistoricalAvg: number | null
+  directX1ToX7Conservative: number | null
+  directX1ToX7HistoricalAvg: number | null
+  insightText: string
+}
+
+/**
+ * Pure structural analysis for a city: starting RIGHT AT each tier's Passport DEFAULT threshold
+ * (平民 +8% / 0折, 小康 +25% / 6折, 小阀 +50% / 6折, 大富豪 +100% / 100%浪),
+ * how many years of real compounding separate adjacent lifestyle levels in this city?
+ * Uses current housingMode, usFilingStatus, and annualExtraIncomeUsd, always honoring per-tier defaults.
+ */
+export function computeCityTierGapAnalysis(params: {
+  countryId: CountryId
+  cityId: string
+  housingMode: HousingMode
+  usFilingStatus: UsFilingStatus
+  annualExtraIncomeUsd: number
+  currency?: CurrencyMode
+}): CityTierGapAnalysis {
+  const {
+    countryId,
+    cityId,
+    housingMode,
+    usFilingStatus,
+    annualExtraIncomeUsd,
+    currency = 'CNY',
+  } = params
+  const safeExtraInc = Math.max(0, Math.min(MAX_EXTRA_INCOME_USD, annualExtraIncomeUsd))
+  const MAX_GAP_YRS = 100
+
+  // Build this city's exact Passport-default 4-tier snapshots (always per-tier default extra + disaster)
+  const snaps = {} as Record<LifestyleTierId, TierRequirementSnapshot>
+  for (const tierSpec of LIFESTYLE_TIERS) {
+    const dKey = tierSpec.defaultDisasterKey
+    const exRatio = tierSpec.defaultExtraRatio
+    const scheme = getScheme(dKey)
+    const plan = buildMonthlyBudgetPlan({
+      countryId,
+      cityId,
+      tierId: tierSpec.id,
+      customBudgetRatio: 1.0,
+      housingMode,
+      homePriceScale: 1.0,
+      categoryScales: DEFAULT_CATEGORY_SCALES,
+    })
+    const netAnnualUsd = Math.max(4_800, Math.round(plan.annualUsd))
+    const portfolioNetNeedUsd = Math.max(0, netAnnualUsd - safeExtraInc)
+    const annualIncomeSurplusUsd = Math.max(0, safeExtraInc - netAnnualUsd)
+    const usTax = computeUsRetirementTax({
+      countryId,
+      cityId,
+      netAnnualUsd: portfolioNetNeedUsd,
+      minMultiple: scheme.min_multiple,
+      effectiveWeights: scheme.effective_weights,
+      b2Weights: scheme.b2_weights,
+      extraRatio: exRatio,
+      surplusWeights: scheme.surplus_model.surplus_weights,
+      filingStatus: usFilingStatus,
+    })
+    const grossAnnualUsd = usTax.isApplicable ? usTax.grossAnnualUsd : portfolioNetNeedUsd
+    const livingCapUsd = portfolioNetNeedUsd <= 0 ? 0 : scheme.min_multiple * grossAnnualUsd
+    const extraCapUsd =
+      livingCapUsd <= 0 ? 0 : Math.round((livingCapUsd * exRatio) / 1000) * 1000
+    const homePriceUsd = housingMode === 'buy' ? plan.homePriceUsd : 0
+    const totalRequiredUsd = livingCapUsd + extraCapUsd + homePriceUsd
+
+    snaps[tierSpec.id] = {
+      tierId: tierSpec.id,
+      disasterKey: dKey,
+      minMultiple: scheme.min_multiple,
+      extraRatio: exRatio,
+      plan,
+      usTax,
+      netAnnualUsd,
+      portfolioNetNeedUsd,
+      annualIncomeSurplusUsd,
+      grossAnnualUsd,
+      livingCapUsd,
+      extraCapUsd,
+      homePriceUsd,
+      totalRequiredUsd,
+    }
+  }
+
+  const solveGap = (
+    fromSnap: TierRequirementSnapshot,
+    targetReqUsd: number,
+    pace: CompoundingPaceMode
+  ): number | null => {
+    const startW = fromSnap.totalRequiredUsd
+    if (startW >= targetReqUsd) return 0
+    const { baseRealCagr, extraRealCagr } = getRealGrowthRates(
+      fromSnap.disasterKey,
+      pace,
+      fromSnap.usTax.extraAnnualTaxDrag
+    )
+    const home = fromSnap.homePriceUsd
+    let b = fromSnap.livingCapUsd
+    let e = fromSnap.extraCapUsd
+    const surplus = fromSnap.annualIncomeSurplusUsd
+    for (let y = 1; y <= MAX_GAP_YRS; y++) {
+      const prevW = home + b + e
+      const nb = b * (1 + baseRealCagr)
+      const ne = e * (1 + extraRealCagr) + surplus
+      const nextW = home + nb + ne
+      if (nextW >= targetReqUsd) {
+        const frac = (targetReqUsd - prevW) / Math.max(nextW - prevW, 1e-6)
+        return y - 1 + Math.max(0, Math.min(1, frac))
+      }
+      b = nb
+      e = ne
+    }
+    return null
+  }
+
+  const pairs: Array<[LifestyleTierId, LifestyleTierId]> = [
+    ['x1', 'x2'],
+    ['x2', 'x35'],
+    ['x35', 'x7'],
+  ]
+
+  const steps: DefaultTierGapStep[] = pairs.map(([fromTier, toTier]) => {
+    const fSnap = snaps[fromTier]
+    const tSnap = snaps[toTier]
+    const fMeta = ATLAS_TIER_META[fromTier]
+    const tMeta = ATLAS_TIER_META[toTier]
+    const yearsConservative = solveGap(fSnap, tSnap.totalRequiredUsd, 'conservative_2000')
+    const yearsHistoricalAvg = solveGap(fSnap, tSnap.totalRequiredUsd, 'historical_avg')
+    return {
+      fromTier,
+      toTier,
+      fromLabel: fMeta.shortLabel,
+      toLabel: tMeta.shortLabel,
+      fromEmoji: fMeta.emoji,
+      toEmoji: tMeta.emoji,
+      fromColor: fMeta.color,
+      toColor: tMeta.color,
+      fromExtraPct: Math.round(fSnap.extraRatio * 100),
+      toExtraPct: Math.round(tSnap.extraRatio * 100),
+      fromReqUsd: fSnap.totalRequiredUsd,
+      toReqUsd: tSnap.totalRequiredUsd,
+      ratioMult: fSnap.totalRequiredUsd > 1_000 ? tSnap.totalRequiredUsd / fSnap.totalRequiredUsd : 0,
+      yearsConservative,
+      yearsHistoricalAvg,
+    }
+  })
+
+  const sumOrNull = (vals: Array<number | null>): number | null => {
+    if (vals.some((v) => v === null)) return null
+    return vals.reduce<number>((a, b) => a + (b || 0), 0)
+  }
+
+  const totalStepUpConservative = sumOrNull(steps.map((s) => s.yearsConservative))
+  const totalStepUpHistoricalAvg = sumOrNull(steps.map((s) => s.yearsHistoricalAvg))
+  const directX1ToX7Conservative = solveGap(snaps.x1, snaps.x7.totalRequiredUsd, 'conservative_2000')
+  const directX1ToX7HistoricalAvg = solveGap(snaps.x1, snaps.x7.totalRequiredUsd, 'historical_avg')
+
+  // Generate crisp data-backed local diagnosis
+  const s1 = steps[0]
+  const s3 = steps[2]
+  let insightText = ''
+  if (safeExtraInc > 0) {
+    insightText = `计入税后年入 ${formatAnnualIncomeShort(safeExtraInc, currency)} 后，低档生活桶被大幅压缩且年结余滚入火箭仓，跨档所需年限明显缩短。`
+  } else if (housingMode === 'buy') {
+    insightText = '全款买房模式把大量资金沉淀在 0% 实际复利的房产中，各档之间跨级耗时显著长于租房模式。'
+  } else if (snaps.x35.usTax.isApplicable && snaps.x35.usTax.extraAnnualTaxDrag > 0.009) {
+    insightText = `受 ${snaps.x35.usTax.stateLabel} 投资税拖累额外仓复利，各档跨级耗时略慢于 0% 州税地区。`
+  } else if (
+    s1.yearsConservative !== null &&
+    s3.yearsConservative !== null &&
+    s3.yearsConservative <= s1.yearsConservative
+  ) {
+    insightText = `虽然「小阀→大富豪」门槛翻 ${s3.ratioMult.toFixed(1)} 倍，但因小阀自带 +50% 强力额外仓，跨级耗时（${s3.yearsConservative.toFixed(1)}年）反比「平民→小康」（${s1.yearsConservative.toFixed(1)}年）更短。`
+  } else {
+    insightText = '平民档默认额外投资仅 +8%，起步复利最慢；一旦进入小康（+25%）与小阀（+50%），复利跃迁显著提速。'
+  }
+
+  return {
+    steps,
+    totalStepUpConservative,
+    totalStepUpHistoricalAvg,
+    directX1ToX7Conservative,
+    directX1ToX7HistoricalAvg,
+    insightText,
+  }
+}
+
 /**
  * Evaluate a user's exact retirement capital across all precomputed city matrices.
  */
