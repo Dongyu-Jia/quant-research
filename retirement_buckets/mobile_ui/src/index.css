@@ -115,3 +115,41 @@ input[type='range'].glass-slider::-webkit-slider-thumb {
   box-shadow: 0 3px 14px rgba(250, 204, 21, 0.55);
   cursor: pointer;
 }
+
+/* Tap-anywhere native range slider for Iso-Capital Atlas */
+input[type='range'].atlas-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  outline: none;
+  touch-action: pan-y;
+}
+input[type='range'].atlas-range::-webkit-slider-runnable-track {
+  height: 36px;
+  background: transparent;
+}
+input[type='range'].atlas-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: 6px;
+  border-radius: 9999px;
+  background: var(--thumb-color, #ffdf6b);
+  border: 3px solid #0b1628;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85), 0 3px 12px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+input[type='range'].atlas-range::-moz-range-track {
+  height: 36px;
+  background: transparent;
+}
+input[type='range'].atlas-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--thumb-color, #ffdf6b);
+  border: 3px solid #0b1628;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85), 0 3px 12px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}

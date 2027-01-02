@@ -46,7 +46,7 @@ import {
   type DisasterRuleMode,
   type ExtraInvestmentMode,
 } from './data/isoCapitalEngine'
-import { ThumbOnlySlider } from './components/ThumbOnlySlider'
+import { NativeRangeSlider } from './components/NativeRangeSlider'
 import { CityUpgradeSandbox } from './components/CityUpgradeSandbox'
 import { IsoContourChart } from './components/IsoContourChart'
 import { IsoWorldMap } from './components/IsoWorldMap'
@@ -422,19 +422,19 @@ export default function IsoCapitalAtlasPage() {
               </div>
             </div>
 
-            {/* Logarithmic Thumb-Only Slider (Mobile-scroll safe!) */}
+            {/* Logarithmic Tap-Anywhere Capital Slider */}
             <div className="pt-0.5 space-y-1">
               <div className="flex items-center gap-2.5">
                 <span className="text-[10px] font-bold text-slate-400 num shrink-0">
                   {currency === 'CNY' ? '100万' : '$150k'}
                 </span>
-                <ThumbOnlySlider
+                <NativeRangeSlider
                   value={sliderVal}
                   min={0}
                   max={1000}
                   step={4}
                   color="#FFDF6B"
-                  ariaLabel="拖动调整退休本金"
+                  ariaLabel="滑动或点击调整退休本金"
                   onChange={(v) => setCapitalUsd(sliderToCapitalUsd(v, currency))}
                 />
                 <span className="text-[10px] font-bold text-slate-400 num shrink-0">
@@ -511,7 +511,7 @@ export default function IsoCapitalAtlasPage() {
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-bold text-slate-400 num shrink-0">0</span>
-                <ThumbOnlySlider
+                <NativeRangeSlider
                   value={extraIncomeUsdToSlider(annualExtraIncomeUsd)}
                   min={0}
                   max={1000}
@@ -879,9 +879,9 @@ export default function IsoCapitalAtlasPage() {
                             {meta.emoji} {meta.shortLabel}
                           </div>
 
-                          {/* Top-right Continuous Local Multiple */}
-                          <div className="absolute top-2 right-2 rounded-full bg-black/55 backdrop-blur-md px-1.5 py-0.5 text-[10px] font-black text-amber-200 num">
-                            {ev.equivMultiple.toFixed(1)}×
+                          {/* Top-right Plain-Language Local Multiple */}
+                          <div className="absolute top-2 right-2 rounded-full bg-black/62 backdrop-blur-md px-2 py-0.5 text-[9.5px] font-black text-amber-200 num">
+                            当地中位{ev.equivMultiple.toFixed(1)}倍
                           </div>
 
                           {/* Bottom-left City Name */}
@@ -1011,7 +1011,7 @@ export default function IsoCapitalAtlasPage() {
                       <span>
                         {detailEv.unlockedTier === 'locked'
                           ? `暂未解锁 · 达成 ${Math.round(detailEv.progressToNext * 100)}%`
-                          : `当前预览：${activeMeta.label}（本金相当于当地 ${detailEv.equivMultiple.toFixed(1)}×）`}
+                          : `预览：${activeMeta.label} · 相当于当地中位家庭生活 ${detailEv.equivMultiple.toFixed(1)} 倍`}
                       </span>
                     </div>
                     <h3 className="text-2xl font-black text-white leading-tight">

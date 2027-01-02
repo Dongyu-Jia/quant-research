@@ -355,7 +355,7 @@ export const IsoWorldMap: React.FC<IsoWorldMapProps> = ({
                     color: activeEv.tierMeta.textColor,
                   }}
                 >
-                  {activeEv.tierMeta.emoji} {activeEv.tierMeta.label} {activeEv.equivMultiple.toFixed(1)}×
+                  {activeEv.tierMeta.emoji} {activeEv.tierMeta.label} · 当地中位生活 {activeEv.equivMultiple.toFixed(1)} 倍
                 </span>
               </div>
               <div className="text-[10.5px] font-bold num mt-0.5 flex items-center gap-1.5 flex-wrap">

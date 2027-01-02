@@ -303,8 +303,8 @@ export const IsoContourChart: React.FC<IsoContourChartProps> = ({
                 >
                   {activeEv.tierMeta.emoji} {activeEv.tierMeta.label}
                 </span>
-                <span className="text-[11px] font-bold text-amber-200/90 num">
-                  ≈ {activeEv.equivMultiple.toFixed(1)}×中位
+                <span className="text-[10.5px] font-bold text-amber-200/90 num">
+                  相当于当地中位生活 {activeEv.equivMultiple.toFixed(1)} 倍
                 </span>
               </div>
               <div className="text-[10.5px] text-slate-300/85 truncate mt-0.5 flex items-center gap-1.5 flex-wrap">

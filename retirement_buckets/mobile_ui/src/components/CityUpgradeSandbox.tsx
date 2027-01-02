@@ -19,7 +19,7 @@ import {
   type CityAtlasEvaluation,
   type CustomCityUpgradePlan,
 } from '../data/isoCapitalEngine'
-import { ThumbOnlySlider } from './ThumbOnlySlider'
+import { NativeRangeSlider } from './NativeRangeSlider'
 
 interface CityUpgradeSandboxProps {
   plan: CustomCityUpgradePlan
@@ -257,7 +257,7 @@ export const CityUpgradeSandbox: React.FC<CityUpgradeSandboxProps> = ({
             <span className="text-[10px] text-slate-400 num shrink-0">
               {currency === 'CNY' ? '¥0' : '$0'}
             </span>
-            <ThumbOnlySlider
+            <NativeRangeSlider
               value={autoExtraUsd}
               min={0}
               max={sliderMaxExtraUsd}
@@ -299,7 +299,7 @@ export const CityUpgradeSandbox: React.FC<CityUpgradeSandboxProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[9.5px] text-slate-400 num shrink-0">0</span>
-            <ThumbOnlySlider
+            <NativeRangeSlider
               value={extraIncomeUsdToSlider(annualExtraIncomeUsd)}
               min={0}
               max={1000}
