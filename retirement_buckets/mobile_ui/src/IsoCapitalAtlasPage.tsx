@@ -117,7 +117,7 @@ export default function IsoCapitalAtlasPage() {
   const [showAdvancedRule, setShowAdvancedRule] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
 
-  // Precompute all 41 cities × 4 tiers whenever economic rule toggles or side income change
+  // Precompute all 41 cities × 4 tiers (pure independence thresholds, undistorted by side income)
   const allMatrices = useMemo(
     () =>
       buildCityTierMatrices({
@@ -125,9 +125,8 @@ export default function IsoCapitalAtlasPage() {
         disasterMode,
         extraMode,
         usFilingStatus,
-        annualExtraIncomeUsd,
       }),
-    [housingMode, disasterMode, extraMode, usFilingStatus, annualExtraIncomeUsd]
+    [housingMode, disasterMode, extraMode, usFilingStatus]
   )
 
   const { evaluations: allEvaluations, summary: globalSummary } = useMemo(
@@ -180,8 +179,9 @@ export default function IsoCapitalAtlasPage() {
       capitalUsd,
       chosenTier: detailChosenTier,
       paceMode,
+      annualExtraIncomeUsd,
     })
-  }, [detailEv, capitalUsd, detailChosenTier, paceMode])
+  }, [detailEv, capitalUsd, detailChosenTier, paceMode, annualExtraIncomeUsd])
 
   const detailTierGapAnalysis = useMemo(() => {
     if (!detailEv) return null

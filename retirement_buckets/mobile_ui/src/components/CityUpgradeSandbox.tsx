@@ -323,20 +323,9 @@ export const CityUpgradeSandbox: React.FC<CityUpgradeSandboxProps> = ({
 
         {annualExtraIncomeUsd > 0 && (
           <div className="rounded-xl bg-emerald-500/14 border border-emerald-400/30 px-2.5 py-1.5 text-[10px] text-emerald-200 font-semibold leading-snug">
-            {chosenSnap.annualIncomeSurplusUsd > 100 ? (
-              <span>
-                💼 税后年入 {formatAnnualIncomeShort(annualExtraIncomeUsd, currency)} 已全覆盖「{chosenMeta.shortLabel}」开支，每年还净存{' '}
-                <b className="text-white num">{formatAnnualIncomeShort(chosenSnap.annualIncomeSurplusUsd, currency)}</b> 滚入火箭仓！
-              </span>
-            ) : (
-              <span>
-                💼 税后年入 {formatAnnualIncomeShort(annualExtraIncomeUsd, currency)} 覆盖了本档{' '}
-                <b className="text-white num">
-                  {Math.min(100, Math.round((annualExtraIncomeUsd / Math.max(chosenSnap.netAnnualUsd, 1)) * 100))}%
-                </b>{' '}
-                生活费，所需生活桶大幅缩小！
-              </span>
-            )}
+            💼 每年额外税后收入{' '}
+            <b className="text-white num">+{formatAnnualIncomeShort(annualExtraIncomeUsd, currency)}</b>{' '}
+            按年定投进火箭仓复利（不改变首日本金与生活桶，专注加速本城升级）。
           </div>
         )}
 
