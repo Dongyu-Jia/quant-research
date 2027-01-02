@@ -1340,7 +1340,7 @@ export function formatExactHeroCapital(usd: number, currency: CurrencyMode): {
 }
 
 export const HERO_PRESETS_CNY_WAN = [300, 500, 1000, 2000, 5000]
-export const HERO_PRESETS_USD_K = [500, 1000, 2000, 5000, 10000]
+export const HERO_PRESETS_USD_K = [500, 1000, 3000, 5000, 10000]
 
 /** Non-linear after-tax side income slider: $0 -> $500,000/yr (shifted-log curve so 0–$45k/yr uses 50% of track!) */
 export const MAX_EXTRA_INCOME_USD = 500_000
