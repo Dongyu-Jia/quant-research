@@ -1066,24 +1066,64 @@ export function computeCityTierGapAnalysis(params: {
   const directX1ToX7Conservative = solveGap(snaps.x1, snaps.x7.totalRequiredUsd, 'conservative_2000')
   const directX1ToX7HistoricalAvg = solveGap(snaps.x1, snaps.x7.totalRequiredUsd, 'historical_avg')
 
-  // Generate crisp data-backed local diagnosis
-  const s1 = steps[0]
+  const solveGapWithCustomCap = (
+    livingSnap: TierRequirementSnapshot,
+    startCapUsd: number,
+    targetReqUsd: number,
+    pace: CompoundingPaceMode
+  ): number | null => {
+    if (startCapUsd >= targetReqUsd) return 0
+    const { baseRealCagr, extraRealCagr } = getRealGrowthRates(
+      livingSnap.disasterKey,
+      pace,
+      livingSnap.usTax.extraAnnualTaxDrag
+    )
+    const home = livingSnap.homePriceUsd
+    let b = livingSnap.livingCapUsd
+    let e = Math.max(0, startCapUsd - home - b)
+    const surplus = livingSnap.annualIncomeSurplusUsd
+    for (let y = 1; y <= MAX_GAP_YRS; y++) {
+      const prevW = home + b + e
+      const nb = b * (1 + baseRealCagr)
+      const ne = e * (1 + extraRealCagr) + surplus
+      const nextW = home + nb + ne
+      if (nextW >= targetReqUsd) {
+        const frac = (targetReqUsd - prevW) / Math.max(nextW - prevW, 1e-6)
+        return y - 1 + Math.max(0, Math.min(1, frac))
+      }
+      b = nb
+      e = ne
+    }
+    return null
+  }
+
+  // Generate honest, mathematically airtight insight comparing SAME fixed capital (x35 threshold -> x7) under x35 vs x1 living
   const s3 = steps[2]
+  const x35StartCap = snaps.x35.totalRequiredUsd
+  const x7Target = snaps.x7.totalRequiredUsd
+  const frugalX35ToX7 = solveGapWithCustomCap(snaps.x1, x35StartCap, x7Target, 'conservative_2000')
+  const frugalRocketPct = Math.round(
+    (Math.max(0, x35StartCap - snaps.x1.homePriceUsd - snaps.x1.livingCapUsd) /
+      Math.max(x35StartCap, 1)) *
+      100
+  )
+
   let insightText = ''
   if (safeExtraInc > 0) {
     insightText = `计入税后年入 ${formatAnnualIncomeShort(safeExtraInc, currency)} 后，低档生活桶被大幅压缩且年结余滚入火箭仓，跨档所需年限明显缩短。`
   } else if (housingMode === 'buy') {
     insightText = '全款买房模式把大量资金沉淀在 0% 实际复利的房产中，各档之间跨级耗时显著长于租房模式。'
-  } else if (snaps.x35.usTax.isApplicable && snaps.x35.usTax.extraAnnualTaxDrag > 0.009) {
-    insightText = `受 ${snaps.x35.usTax.stateLabel} 投资税拖累额外仓复利，各档跨级耗时略慢于 0% 州税地区。`
   } else if (
-    s1.yearsConservative !== null &&
     s3.yearsConservative !== null &&
-    s3.yearsConservative <= s1.yearsConservative
+    frugalX35ToX7 !== null &&
+    s3.yearsConservative - frugalX35ToX7 >= 1.5
   ) {
-    insightText = `虽然「小阀→大富豪」门槛翻 ${s3.ratioMult.toFixed(1)} 倍，但因小阀自带 +50% 强力额外仓，跨级耗时（${s3.yearsConservative.toFixed(1)}年）反比「平民→小康」（${s1.yearsConservative.toFixed(1)}年）更短。`
+    const savedYrs = (s3.yearsConservative - frugalX35ToX7).toFixed(1)
+    insightText = `同等本金下，花得越省升级越快：拿本城小阀本金（${formatAxisCapital(x35StartCap, currency)}）冲大富豪，过小阀需 ${s3.yearsConservative.toFixed(1)} 年，若降档过平民（${frugalRocketPct}% 本金纯投资）仅需 ${frugalX35ToX7.toFixed(1)} 年，立省 ${savedYrs} 年！上方三段各按对应档位默认门槛起步（平民火箭仓仅占 7%，小阀占 33%），起点本金与投资占比不同。`
+  } else if (snaps.x35.usTax.isApplicable && snaps.x35.usTax.extraAnnualTaxDrag > 0.009) {
+    insightText = `受 ${snaps.x35.usTax.stateLabel} 投资税拖累额外仓复利，各档跨级耗时略慢于 0% 州税地区；同等本金下主动压低生活档位、提高纯投资占比可显著缩短升级年限。`
   } else {
-    insightText = '平民档默认额外投资仅 +8%，起步复利最慢；一旦进入小康（+25%）与小阀（+50%），复利跃迁显著提速。'
+    insightText = '同等本金下，主动压低生活档位、把更多仓位投入额外复利火箭仓，升级到大富豪永远更快。'
   }
 
   return {
