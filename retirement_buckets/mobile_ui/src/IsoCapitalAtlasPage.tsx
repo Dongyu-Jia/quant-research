@@ -26,14 +26,18 @@ import {
   ATLAS_TIER_ORDER,
   HERO_PRESETS_CNY_WAN,
   HERO_PRESETS_USD_K,
+  MAX_EXTRA_INCOME_USD,
   buildCityTierMatrices,
   capitalUsdToSlider,
   computeCustomCityUpgradePlan,
   evaluateCitiesForCapital,
+  extraIncomeUsdToSlider,
+  formatAnnualIncomeShort,
   formatAxisCapital,
   formatExactHeroCapital,
   formatUpgradeYears,
   sliderToCapitalUsd,
+  sliderToExtraIncomeUsd,
   type AtlasRegionKey,
   type AtlasTierKey,
   type CityAtlasEvaluation,
@@ -86,6 +90,11 @@ export default function IsoCapitalAtlasPage() {
   const [paceMode, setPaceMode] = useState<CompoundingPaceMode>(() =>
     initialParams.get('pace') === 'avg' ? 'historical_avg' : 'conservative_2000'
   )
+  const [annualExtraIncomeUsd, setAnnualExtraIncomeUsd] = useState<number>(() => {
+    const raw = Number(initialParams.get('inc'))
+    if (Number.isFinite(raw) && raw > 0) return Math.min(MAX_EXTRA_INCOME_USD, raw)
+    return 0
+  })
 
   const [visualTab, setVisualTab] = useState<VisualTab>(() =>
     initialParams.get('tab') === 'map' ? 'map' : 'contour'
@@ -107,7 +116,7 @@ export default function IsoCapitalAtlasPage() {
   const [showAdvancedRule, setShowAdvancedRule] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
 
-  // Precompute all 41 cities × 4 tiers whenever economic rule toggles change
+  // Precompute all 41 cities × 4 tiers whenever economic rule toggles or side income change
   const allMatrices = useMemo(
     () =>
       buildCityTierMatrices({
@@ -115,8 +124,9 @@ export default function IsoCapitalAtlasPage() {
         disasterMode,
         extraMode,
         usFilingStatus,
+        annualExtraIncomeUsd,
       }),
-    [housingMode, disasterMode, extraMode, usFilingStatus]
+    [housingMode, disasterMode, extraMode, usFilingStatus, annualExtraIncomeUsd]
   )
 
   const { evaluations: allEvaluations, summary: globalSummary } = useMemo(
@@ -127,8 +137,9 @@ export default function IsoCapitalAtlasPage() {
         disasterMode,
         extraMode,
         paceMode,
+        annualExtraIncomeUsd,
       }),
-    [allMatrices, capitalUsd, disasterMode, extraMode, paceMode]
+    [allMatrices, capitalUsd, disasterMode, extraMode, paceMode, annualExtraIncomeUsd]
   )
 
   // Region-filtered evaluations for chart & list
@@ -158,30 +169,28 @@ export default function IsoCapitalAtlasPage() {
     [allEvaluations, detailCityId]
   )
 
-  const selectedCityEval = useMemo(
-    () =>
-      allEvaluations.find((e) => e.city.id === selectedCityId) ||
-      allEvaluations.find((e) => e.city.id === 'shanghai') ||
-      allEvaluations[0] ||
-      null,
-    [allEvaluations, selectedCityId]
-  )
+  const detailChosenTier: LifestyleTierId =
+    pinnedTier || (detailEv ? detailEv.displayTier : 'x2')
 
-  const effectiveChosenTier: LifestyleTierId =
-    pinnedTier || (selectedCityEval ? selectedCityEval.displayTier : 'x2')
-
-  const customUpgradePlan = useMemo(() => {
-    if (!selectedCityEval) return null
+  const detailUpgradePlan = useMemo(() => {
+    if (!detailEv) return null
     return computeCustomCityUpgradePlan({
-      cityEval: selectedCityEval,
+      cityEval: detailEv,
       capitalUsd,
-      chosenTier: effectiveChosenTier,
+      chosenTier: detailChosenTier,
       paceMode,
     })
-  }, [selectedCityEval, capitalUsd, effectiveChosenTier, paceMode])
+  }, [detailEv, capitalUsd, detailChosenTier, paceMode])
 
-  const handleSelectCitySynced = (cityId: string) => {
+  const openCityModal = (cityId: string) => {
     setSelectedCityId(cityId)
+    setDetailCityId(cityId)
+    setPinnedTier(null)
+  }
+
+  const switchModalCity = (cityId: string) => {
+    setSelectedCityId(cityId)
+    setDetailCityId(cityId)
     setPinnedTier(null)
   }
 
@@ -217,8 +226,10 @@ export default function IsoCapitalAtlasPage() {
     else url.searchParams.delete('d')
     if (extraMode !== 'tier_default') url.searchParams.set('exm', extraMode)
     else url.searchParams.delete('exm')
+    if (annualExtraIncomeUsd > 0) url.searchParams.set('inc', String(Math.round(annualExtraIncomeUsd)))
+    else url.searchParams.delete('inc')
     window.history.replaceState({}, '', url.toString())
-  }, [capitalUsd, currency, housingMode, disasterMode, extraMode])
+  }, [capitalUsd, currency, housingMode, disasterMode, extraMode, annualExtraIncomeUsd])
 
   const heroFmt = formatExactHeroCapital(capitalUsd, currency)
   const sliderVal = capitalUsdToSlider(capitalUsd)
@@ -248,12 +259,11 @@ export default function IsoCapitalAtlasPage() {
   }
 
   const buildPassportDeepLink = (ev: CityAtlasEvaluation) => {
-    const isCustomSelected =
-      customUpgradePlan && customUpgradePlan.cityEval.city.id === ev.city.id
-    const tId = isCustomSelected ? customUpgradePlan.chosenTier : ev.displayTier
+    const isCustomOpen = detailUpgradePlan && detailUpgradePlan.cityEval.city.id === ev.city.id
+    const tId = isCustomOpen ? detailUpgradePlan.chosenTier : ev.displayTier
     const snap = ev.tiers[tId]
-    const exRatio = isCustomSelected
-      ? Math.max(0, Math.min(3.0, customUpgradePlan.autoExtraRatio))
+    const exRatio = isCustomOpen
+      ? Math.max(0, Math.min(3.0, detailUpgradePlan.autoExtraRatio))
       : snap.extraRatio
     const q = new URLSearchParams({
       c: ev.country.id,
@@ -461,6 +471,55 @@ export default function IsoCapitalAtlasPage() {
                   })}
             </div>
 
+            {/* Non-linear After-Tax Extra Annual Income Slider (default 0, max $500k/yr, fine small-earner resolution) */}
+            <div className="rounded-2xl bg-black/28 border border-white/10 px-3 py-2 space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-slate-200">💼 额外税后年收入</span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`font-black num ${
+                      annualExtraIncomeUsd > 0 ? 'text-emerald-300' : 'text-slate-400'
+                    }`}
+                  >
+                    {annualExtraIncomeUsd > 0
+                      ? `+${formatAnnualIncomeShort(annualExtraIncomeUsd, currency)}`
+                      : `${formatAnnualIncomeShort(0, currency)}（纯靠本金）`}
+                  </span>
+                  {annualExtraIncomeUsd > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAnnualExtraIncomeUsd(0)}
+                      className="rounded-md bg-white/10 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-200"
+                    >
+                      归零
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-bold text-slate-400 num shrink-0">0</span>
+                <ThumbOnlySlider
+                  value={extraIncomeUsdToSlider(annualExtraIncomeUsd)}
+                  min={0}
+                  max={1000}
+                  step={4}
+                  color="#34D399"
+                  ariaLabel="滑动调节额外税后年收入"
+                  onChange={(sv) => setAnnualExtraIncomeUsd(sliderToExtraIncomeUsd(sv, currency))}
+                />
+                <span className="text-[10px] font-bold text-slate-400 num shrink-0">
+                  {currency === 'CNY' ? '361万' : '$500k'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[9px] text-slate-500 num px-3">
+                <span>0</span>
+                <span>{currency === 'CNY' ? '8万' : '$11k'}</span>
+                <span>{currency === 'CNY' ? '33万' : '$45k'}</span>
+                <span>{currency === 'CNY' ? '141万' : '$195k'}</span>
+                <span>{currency === 'CNY' ? '361万($50万)' : '$500k'}</span>
+              </div>
+            </div>
+
             {/* Compact Housing & Rule Bar */}
             <div className="flex items-center justify-between gap-2 pt-0.5">
               <div className="inline-flex rounded-xl bg-black/35 border border-white/10 p-0.5 text-[11px] font-bold">
@@ -617,21 +676,6 @@ export default function IsoCapitalAtlasPage() {
             )}
           </section>
 
-          {/* ==================== INTERACTIVE CITY + TIER + EXTRA SANDBOX ==================== */}
-          {customUpgradePlan && (
-            <CityUpgradeSandbox
-              plan={customUpgradePlan}
-              allEvaluations={allEvaluations}
-              capitalUsd={capitalUsd}
-              currency={currency}
-              housingMode={housingMode}
-              onSelectCity={handleSelectCitySynced}
-              onSelectTier={setPinnedTier}
-              onChangeCapitalUsd={setCapitalUsd}
-              onOpenDetail={(ev) => setDetailCityId(ev.city.id)}
-            />
-          )}
-
           {/* ==================== THE HERO VISUAL: 等退休金额图 ==================== */}
           <section className="rounded-3xl bg-[#101D2F]/85 border border-sky-200/14 p-3.5 space-y-3">
             {/* Switcher between Contour Profile & Geo Map + Region Filter */}
@@ -695,17 +739,16 @@ export default function IsoCapitalAtlasPage() {
                 capitalUsd={capitalUsd}
                 currency={currency}
                 selectedCityId={selectedCityId}
-                customPlan={customUpgradePlan}
-                onSelectCity={handleSelectCitySynced}
-                onOpenDetail={(ev) => setDetailCityId(ev.city.id)}
+                onSelectCity={setSelectedCityId}
+                onOpenDetail={(ev) => openCityModal(ev.city.id)}
               />
             ) : (
               <IsoWorldMap
                 evaluations={allEvaluations}
                 currency={currency}
                 selectedCityId={selectedCityId}
-                onSelectCity={handleSelectCitySynced}
-                onOpenDetail={(ev) => setDetailCityId(ev.city.id)}
+                onSelectCity={setSelectedCityId}
+                onOpenDetail={(ev) => openCityModal(ev.city.id)}
               />
             )}
 
@@ -800,10 +843,7 @@ export default function IsoCapitalAtlasPage() {
                       <button
                         key={ev.city.id}
                         type="button"
-                        onClick={() => {
-                          setSelectedCityId(ev.city.id)
-                          setDetailCityId(ev.city.id)
-                        }}
+                        onClick={() => openCityModal(ev.city.id)}
                         className="group relative rounded-2xl overflow-hidden bg-[#0E1B2D] border border-white/12 text-left shadow-md active:scale-[0.98] transition-transform flex flex-col"
                       >
                         {/* Real City × Unlocked Tier Artwork */}
@@ -912,23 +952,29 @@ export default function IsoCapitalAtlasPage() {
           </section>
         </main>
 
-        {/* ==================== CITY LIFESTYLE DOSSIER BOTTOM SHEET ==================== */}
-        {detailEv && (
+        {/* ==================== CITY LIFESTYLE DOSSIER & UPGRADE SANDBOX MODAL ==================== */}
+        {detailEv && detailUpgradePlan && (() => {
+          const activeTier = detailUpgradePlan.chosenTier
+          const activeSnap = detailEv.tiers[activeTier]
+          const activeMeta = ATLAS_TIER_META[activeTier]
+          const activeArtwork = detailEv.city.tierImages[activeTier]
+          const activeFlavor = detailEv.country.tierFlavor[activeTier]
+          return (
           <div
             className="fixed inset-0 z-50 bg-black/72 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
             onClick={() => setDetailCityId(null)}
           >
             <div
-              className="w-full max-w-[440px] max-h-[88dvh] rounded-t-[28px] sm:rounded-[28px] bg-[#0B1628] border-t sm:border border-sky-200/18 overflow-hidden flex flex-col shadow-2xl anim-fade-up"
+              className="w-full max-w-[440px] max-h-[90dvh] rounded-t-[28px] sm:rounded-[28px] bg-[#0B1628] border-t sm:border border-sky-200/18 overflow-hidden flex flex-col shadow-2xl anim-fade-up"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Full-bleed City × Tier Painting Banner */}
-              <div className="relative h-44 shrink-0">
+              {/* Full-bleed City × Chosen Tier Painting Banner */}
+              <div className="relative h-40 shrink-0">
                 <img
-                  src={detailEv.artwork}
+                  src={activeArtwork}
                   alt={detailEv.city.name}
                   className={`w-full h-full object-cover ${
-                    detailEv.unlockedTier === 'locked' ? 'grayscale-[45%] brightness-75' : ''
+                    detailUpgradePlan.shortfallUsd > 0 ? 'grayscale-[45%] brightness-75' : ''
                   }`}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0B1628] via-[#0B1628]/35 to-black/30" />
@@ -942,72 +988,59 @@ export default function IsoCapitalAtlasPage() {
                   <X className="w-4 h-4" />
                 </button>
 
-                <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between gap-2">
+                <div className="absolute bottom-2.5 left-4 right-4 flex items-end justify-between gap-2">
                   <div>
-                    <div className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-black text-white mb-1" style={{ backgroundColor: detailEv.tierMeta.badgeBg }}>
-                      <span>{detailEv.tierMeta.emoji}</span>
+                    <div
+                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-black text-white mb-1"
+                      style={{ backgroundColor: activeMeta.badgeBg }}
+                    >
+                      <span>{activeMeta.emoji}</span>
                       <span>
                         {detailEv.unlockedTier === 'locked'
                           ? `暂未解锁 · 达成 ${Math.round(detailEv.progressToNext * 100)}%`
-                          : `${detailEv.tierMeta.label}自由 · 相当于当地 ${detailEv.equivMultiple.toFixed(1)}× 中位`}
+                          : `当前预览：${activeMeta.label}（本金相当于当地 ${detailEv.equivMultiple.toFixed(1)}×）`}
                       </span>
                     </div>
                     <h3 className="text-2xl font-black text-white leading-tight">
                       {detailEv.country.flag} {detailEv.city.name}
                     </h3>
-                    <p className="text-[11.5px] text-slate-200/85 mt-0.5">{detailEv.city.poeticLine}</p>
+                    <p className="text-[11px] text-slate-200/85 mt-0.5">{detailEv.city.poeticLine}</p>
                   </div>
                 </div>
               </div>
 
-              {/* Scrollable Dossier Content */}
+              {/* Scrollable Dossier + Interactive Local Upgrade Sandbox */}
               <div className="flex-1 overflow-y-auto px-4 pt-2 pb-5 space-y-3.5">
-                {/* Poetic lifestyle quote */}
-                <div className="rounded-2xl bg-white/6 border border-white/10 px-3.5 py-2.5 text-xs text-amber-100/95 leading-relaxed">
-                  “{detailEv.flavorSpeech}”
-                </div>
+                {/* Interactive City + Lifestyle Tier + Auto-Extra Slider + Ordered Upgrade Ladder */}
+                <CityUpgradeSandbox
+                  plan={detailUpgradePlan}
+                  allEvaluations={allEvaluations}
+                  capitalUsd={capitalUsd}
+                  annualExtraIncomeUsd={annualExtraIncomeUsd}
+                  currency={currency}
+                  housingMode={housingMode}
+                  paceLabel={paceMode === 'conservative_2000' ? '2000股灾保守复利' : '历史稳健中枢'}
+                  embeddedInModal
+                  onSelectCity={switchModalCity}
+                  onSelectTier={setPinnedTier}
+                  onChangeCapitalUsd={setCapitalUsd}
+                  onChangeExtraIncomeUsd={setAnnualExtraIncomeUsd}
+                />
 
-                {/* Cashflow & Tax Reality Row */}
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="rounded-2xl bg-[#101F35] border border-sky-200/12 p-3">
-                    <div className="text-[10.5px] text-slate-400">你的本金在此城每月税后可花</div>
-                    <div className="text-lg font-black text-emerald-300 num mt-0.5">
-                      {formatMoney(detailEv.affordableMonthlyNetUsd, currency, false)}
-                    </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5 num">
-                      该档基准 {formatMoney(detailEv.tierBaselineMonthlyUsd, currency, false)}/月
-                    </div>
-                  </div>
-                  <div className="rounded-2xl bg-[#101F35] border border-sky-200/12 p-3">
-                    <div className="text-[10.5px] text-slate-400">
-                      {detailEv.unlockedTier === 'x7'
-                        ? '超出大富豪门槛'
-                        : detailEv.nextTierKey
-                          ? `升级「${ATLAS_TIER_META[detailEv.nextTierKey].label}」还差`
-                          : '升级进度'}
-                    </div>
-                    <div className="text-lg font-black text-[#FFDF6B] num mt-0.5">
-                      {detailEv.unlockedTier === 'x7'
-                        ? `+${formatMoney(detailEv.surplusAboveTierUsd, currency)}`
-                        : formatMoney(detailEv.gapToNextUsd, currency)}
-                    </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
-                      {housingMode === 'buy'
-                        ? `含全款置业 ${formatMoney(detailEv.activeSnapshot.homePriceUsd, currency)}`
-                        : '租房模式 · 全部本金复利'}
-                    </div>
-                  </div>
+                {/* Poetic lifestyle quote for active chosen tier */}
+                <div className="rounded-2xl bg-white/6 border border-white/10 px-3.5 py-2.5 text-xs text-amber-100/95 leading-relaxed">
+                  “{activeFlavor.speech}”
                 </div>
 
                 {/* US Tax Notice if US city */}
-                {detailEv.activeSnapshot.usTax.isApplicable && (
+                {activeSnap.usTax.isApplicable && (
                   <div className="rounded-2xl bg-sky-500/12 border border-sky-400/25 px-3 py-2 text-[11px] text-sky-100/90 leading-snug">
                     <span className="font-black text-sky-200">
-                      🇺🇸 已计入美国税（{detailEv.activeSnapshot.usTax.stateLabel}）：
+                      🇺🇸 已计入美国税（{activeSnap.usTax.stateLabel}）：
                     </span>
                     按普通应税账户测算，该档综合投资税率约{' '}
                     <span className="font-black num">
-                      {(detailEv.activeSnapshot.usTax.effectiveRateOnGross * 100).toFixed(1)}%
+                      {(activeSnap.usTax.effectiveRateOnGross * 100).toFixed(1)}%
                     </span>
                     ，门槛已自动包含缴税所需本金。
                   </div>
@@ -1016,7 +1049,7 @@ export default function IsoCapitalAtlasPage() {
                 {/* 4-Tier Capital Ladder for THIS City */}
                 <div className="rounded-2xl bg-[#101F35] border border-white/10 p-3 space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-300">
-                    <span>{detailEv.city.name} 4 档永续门槛标尺</span>
+                    <span>{detailEv.city.name} 4 档完整门槛（含各档默认额外投资）</span>
                     <span className="text-[#FFDF6B] num">
                       你当前 {formatAxisCapital(capitalUsd, currency)}
                     </span>
@@ -1026,12 +1059,14 @@ export default function IsoCapitalAtlasPage() {
                       const snap = detailEv.tiers[tk]
                       const req = snap.totalRequiredUsd
                       const reached = capitalUsd >= req
-                      const isCurrent = detailEv.unlockedTier === tk
+                      const isCurrent = activeTier === tk
                       const meta = ATLAS_TIER_META[tk]
                       return (
-                        <div
+                        <button
                           key={tk}
-                          className={`rounded-xl p-2 text-center border ${
+                          type="button"
+                          onClick={() => setPinnedTier(tk)}
+                          className={`rounded-xl p-2 text-center border transition-all ${
                             isCurrent
                               ? 'bg-white/14 border-[#FFDF6B]'
                               : reached
@@ -1048,99 +1083,19 @@ export default function IsoCapitalAtlasPage() {
                           <div className="text-[9px] text-slate-400 num mt-0.5">
                             {snap.extraRatio > 0 ? `+${Math.round(snap.extraRatio * 100)}%额外` : '纯门槛'}
                           </div>
-                        </div>
+                        </button>
                       )
                     })}
                   </div>
                 </div>
 
-                {/* Automatic Real-Compounding Upgrade Timeline (+1 Tier / +2 Tiers) */}
-                <div className="rounded-2xl bg-gradient-to-br from-[#13253E] to-[#0D1A2B] border border-amber-300/25 p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11.5px] font-black text-amber-200">
-                      🚀 靠默认额外投资 · 自动升级路线图
-                    </span>
-                    <span className="text-[9.5px] text-slate-400">
-                      {paceMode === 'conservative_2000' ? '2000股灾保守复利' : '历史稳健中枢'}
-                    </span>
-                  </div>
-
-                  {detailEv.unlockedTier === 'x7' ? (
-                    <div className="rounded-xl bg-amber-400/12 border border-amber-300/30 px-3 py-2 text-[11px] text-amber-100 leading-relaxed">
-                      你在此城已达到顶配 <span className="font-black">🛥️ 大富豪</span>（含 +
-                      {Math.round(detailEv.tiers.x7.extraRatio * 100)}% 额外投资）。按扣通胀实盘复利测算，边花边滚雪球
-                      <span className="font-black text-[#FFDF6B] num"> 10 年后实际净资产约 ×{detailEv.wealth10YrMult.toFixed(2)}</span>。
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {detailEv.upgrade1 && (
-                        <div className="rounded-xl bg-black/30 border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-[11.5px] font-black text-white flex items-center gap-1.5">
-                              <span>{detailEv.upgrade1.isUnlockStep ? '第 1 步 · 解锁' : '升一级'}</span>
-                              <span style={{ color: detailEv.upgrade1.targetColor }}>
-                                {detailEv.upgrade1.targetEmoji} {detailEv.upgrade1.targetLabel}
-                              </span>
-                            </div>
-                            <div className="text-[10px] text-slate-400 mt-0.5 num">
-                              需打平 {formatAxisCapital(detailEv.upgrade1.targetRequiredUsd, currency)}
-                              （已含该档 +{detailEv.upgrade1.targetExtraPct}% 额外投资）
-                            </div>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <div
-                              className="text-base font-black num leading-none"
-                              style={{ color: detailEv.upgrade1.targetColor }}
-                            >
-                              {formatUpgradeYears(detailEv.upgrade1.yearsFromNow)}
-                            </div>
-                            <div className="text-[9.5px] text-slate-400 mt-0.5">
-                              {detailEv.upgrade1.isUnlockStep ? '本金复利解锁' : '边花边升级'}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {detailEv.upgrade2 && (
-                        <div className="rounded-xl bg-black/30 border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-[11.5px] font-black text-white flex items-center gap-1.5">
-                              <span>{detailEv.upgrade1?.isUnlockStep ? '第 2 步 · 再升' : '升两级'}</span>
-                              <span style={{ color: detailEv.upgrade2.targetColor }}>
-                                {detailEv.upgrade2.targetEmoji} {detailEv.upgrade2.targetLabel}
-                              </span>
-                            </div>
-                            <div className="text-[10px] text-slate-400 mt-0.5 num">
-                              需打平 {formatAxisCapital(detailEv.upgrade2.targetRequiredUsd, currency)}
-                              （已含该档 +{detailEv.upgrade2.targetExtraPct}% 额外投资）
-                            </div>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <div
-                              className="text-base font-black num leading-none"
-                              style={{ color: detailEv.upgrade2.targetColor }}
-                            >
-                              {formatUpgradeYears(detailEv.upgrade2.yearsFromNow)}
-                            </div>
-                            <div className="text-[9.5px] text-slate-400 mt-0.5">累计年限</div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="text-[9.5px] text-slate-400/90 leading-snug">
-                    注：每次升级都要求实际购买力资产同时打平下一档的生活桶、下一档默认额外投资（+25%/+50%/+100%）以及美股税负/换房差价，并按扣通胀后的真实复利逐年滚算。
-                  </div>
-                </div>
-
-                {/* Real Concrete Lifestyle Breakdown (住吃行医玩) */}
+                {/* Real Concrete Lifestyle Breakdown (住吃行医玩) matching active chosen tier */}
                 <div className="space-y-1.5">
                   <div className="text-xs font-black text-white px-0.5">
-                    在这里的真实生活 Style（{ATLAS_TIER_META[detailEv.displayTier].label}配置）
+                    在这里的真实生活 Style（{activeMeta.label}配置 · 月花 {formatMoney(activeSnap.plan.monthlyUsd, currency, false)}）
                   </div>
                   <div className="space-y-1.5">
-                    {detailEv.activeSnapshot.plan.items.slice(0, 5).map((item) => (
+                    {activeSnap.plan.items.slice(0, 5).map((item) => (
                       <div
                         key={item.key}
                         className="rounded-2xl bg-white/[0.045] border border-white/8 px-3 py-2 flex items-start justify-between gap-2.5"
@@ -1173,7 +1128,8 @@ export default function IsoCapitalAtlasPage() {
               </div>
             </div>
           </div>
-        )}
+          )
+        })()}
 
         {/* ==================== SHAREABLE ATLAS POSTER MODAL ==================== */}
         <AtlasShareModal

@@ -96,11 +96,14 @@ export const IsoContourChart: React.FC<IsoContourChartProps> = ({
     let minVal = Number.POSITIVE_INFINITY
     let maxVal = 0
     for (const ev of sorted) {
-      minVal = Math.min(minVal, ev.tiers.x1.totalRequiredUsd)
+      if (ev.tiers.x1.totalRequiredUsd > 1_000) {
+        minVal = Math.min(minVal, ev.tiers.x1.totalRequiredUsd)
+      }
       maxVal = Math.max(maxVal, ev.tiers.x7.totalRequiredUsd)
     }
+    if (!Number.isFinite(minVal)) minVal = 100_000
     minVal = Math.min(minVal * 0.78, capitalUsd * 0.72)
-    maxVal = Math.max(maxVal * 1.15, capitalUsd * 1.22)
+    maxVal = Math.max(maxVal * 1.15, capitalUsd * 1.22, 500_000)
     const lMin = Math.log(Math.max(50_000, minVal))
     const lMax = Math.log(Math.max(minVal * 4, maxVal))
 
@@ -122,6 +125,7 @@ export const IsoContourChart: React.FC<IsoContourChartProps> = ({
   }
 
   const yOfUsd = (usd: number) => {
+    if (usd <= 1_000) return PAD_T + plotH
     const lv = Math.log(Math.max(10_000, usd))
     const ratio = (lv - logMin) / Math.max(logMax - logMin, 0.01)
     const clamped = Math.max(0, Math.min(1, ratio))

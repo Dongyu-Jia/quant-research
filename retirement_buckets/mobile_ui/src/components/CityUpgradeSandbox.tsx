@@ -11,8 +11,11 @@ import {
 import type { HousingMode } from '../data/budgetBreakdown'
 import {
   ATLAS_TIER_META,
+  extraIncomeUsdToSlider,
+  formatAnnualIncomeShort,
   formatAxisCapital,
   formatUpgradeYears,
+  sliderToExtraIncomeUsd,
   type CityAtlasEvaluation,
   type CustomCityUpgradePlan,
 } from '../data/isoCapitalEngine'
@@ -22,23 +25,33 @@ interface CityUpgradeSandboxProps {
   plan: CustomCityUpgradePlan
   allEvaluations: CityAtlasEvaluation[]
   capitalUsd: number
+  annualExtraIncomeUsd: number
   currency: CurrencyMode
   housingMode: HousingMode
+  paceLabel: string
+  embeddedInModal?: boolean
   onSelectCity: (cityId: string) => void
   onSelectTier: (tierId: LifestyleTierId) => void
   onChangeCapitalUsd: (nextCapUsd: number) => void
-  onOpenDetail: (ev: CityAtlasEvaluation) => void
+  onChangeExtraIncomeUsd: (nextIncomeUsd: number) => void
+  onOpenDetail?: (ev: CityAtlasEvaluation) => void
 }
+
+const STEP_LABELS = ['升一级', '升两级', '升三级'] as const
 
 export const CityUpgradeSandbox: React.FC<CityUpgradeSandboxProps> = ({
   plan,
   allEvaluations,
   capitalUsd,
+  annualExtraIncomeUsd,
   currency,
   housingMode,
+  paceLabel,
+  embeddedInModal = false,
   onSelectCity,
   onSelectTier,
   onChangeCapitalUsd,
+  onChangeExtraIncomeUsd,
   onOpenDetail,
 }) => {
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -83,33 +96,45 @@ export const CityUpgradeSandbox: React.FC<CityUpgradeSandboxProps> = ({
     cityEval.unlockedTier === 'locked' ? 'x1' : cityEval.unlockedTier
 
   return (
-    <section className="rounded-3xl bg-gradient-to-b from-[#112239] to-[#0B1728] border border-amber-200/20 p-3.5 space-y-3 shadow-[0_12px_36px_rgba(0,0,0,0.34)]">
-      {/* Row 1: City Picker + Quick Dossier Trigger */}
+    <section
+      className={
+        embeddedInModal
+          ? 'rounded-2xl bg-gradient-to-b from-[#112239] to-[#0D1A2B] border border-amber-200/22 p-3 space-y-3'
+          : 'rounded-3xl bg-gradient-to-b from-[#112239] to-[#0B1728] border border-amber-200/20 p-3.5 space-y-3 shadow-[0_12px_36px_rgba(0,0,0,0.34)]'
+      }
+    >
+      {/* Row 1: City Picker + Optional Dossier Trigger */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setPickerOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/18 px-3 py-1.5 text-[13.5px] font-black text-white active:scale-95 transition-all shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/18 px-2.5 py-1 text-[12.5px] font-black text-white active:scale-95 transition-all shrink-0"
           >
-            <span className="text-base leading-none">{cityEval.country.flag}</span>
+            <span className="text-sm leading-none">{cityEval.country.flag}</span>
             <span>{cityEval.city.name}</span>
             <ChevronDown className="w-3.5 h-3.5 text-amber-200" />
           </button>
           <div className="min-w-0">
-            <div className="text-[11px] font-bold text-amber-200/95 truncate">本城升级测算</div>
-            <div className="text-[10px] text-slate-400 truncate">换城或降档 · 剩余自动进火箭仓</div>
+            <div className="text-[11px] font-black text-amber-200/95 truncate">本城升级测算</div>
+            <div className="text-[9.5px] text-slate-400 truncate">可换城/换档 · 剩余自动算额外投资</div>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onOpenDetail(cityEval)}
-          className="inline-flex items-center gap-0.5 rounded-full bg-sky-400/15 border border-sky-300/30 px-2.5 py-1 text-[10.5px] font-bold text-sky-200 shrink-0 active:scale-95"
-        >
-          <span>生活详单</span>
-          <ChevronRight className="w-3 h-3" />
-        </button>
+        {embeddedInModal ? (
+          <span className="text-[9.5px] font-semibold text-slate-400 shrink-0">{paceLabel}</span>
+        ) : (
+          onOpenDetail && (
+            <button
+              type="button"
+              onClick={() => onOpenDetail(cityEval)}
+              className="inline-flex items-center gap-0.5 rounded-full bg-sky-400/15 border border-sky-300/30 px-2.5 py-1 text-[10.5px] font-bold text-sky-200 shrink-0 active:scale-95"
+            >
+              <span>生活详单</span>
+              <ChevronRight className="w-3 h-3" />
+            </button>
+          )
+        )}
       </div>
 
       {/* Row 2: 4-Tier Lifestyle Switcher ("先过哪一档生活？") */}
@@ -152,21 +177,29 @@ export const CityUpgradeSandbox: React.FC<CityUpgradeSandboxProps> = ({
         </div>
       </div>
 
-      {/* Row 3: Auto-Split Allocation Bar + Slidable Extra Investment Control */}
+      {/* Row 3: Auto-Split Allocation Bar + Slidable Extra Investment & Side Income */}
       <div className="rounded-2xl bg-black/32 border border-white/10 p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="w-2 h-2 rounded-full bg-sky-400 shrink-0" />
             <span className="text-slate-300 truncate">
-              {housingMode === 'buy' ? '房款+生活桶' : `${chosenMeta.shortLabel}生活桶`}{' '}
-              <b className="text-white num">{formatAxisCapital(coreRequiredUsd, currency)}</b>
+              {chosenSnap.livingCapUsd <= 1_000 && chosenSnap.homePriceUsd <= 0
+                ? '生活桶 ¥0（额外收入全覆盖）'
+                : `${housingMode === 'buy' ? '房款+生活桶' : `${chosenMeta.shortLabel}生活桶`} `}
+              {!(chosenSnap.livingCapUsd <= 1_000 && chosenSnap.homePriceUsd <= 0) && (
+                <b className="text-white num">{formatAxisCapital(coreRequiredUsd, currency)}</b>
+              )}
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="w-2 h-2 rounded-full bg-[#FFDF6B] shrink-0" />
             <span className="text-amber-200 font-black num">
               额外投资 {formatAxisCapital(autoExtraUsd, currency)}
-              {shortfallUsd === 0 ? ` (+${Math.round(autoExtraRatio * 100)}%)` : ''}
+              {shortfallUsd === 0
+                ? chosenSnap.livingCapUsd <= 1_000
+                  ? ' (全仓复利)'
+                  : ` (+${Math.round(autoExtraRatio * 100)}%)`
+                : ''}
             </span>
           </div>
         </div>
@@ -188,31 +221,35 @@ export const CityUpgradeSandbox: React.FC<CityUpgradeSandboxProps> = ({
         {/* Slidable Extra Investment Rocket Control */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-1 text-[10px] text-slate-400">
-            <span>滑动调节额外投资（联动总本金与全图）</span>
+            <span>滑动调节额外投资（联动总本金）</span>
             <div className="inline-flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => onChangeCapitalUsd(coreRequiredUsd)}
+                onClick={() => onChangeCapitalUsd(Math.max(100_000 / USD_TO_CNY, coreRequiredUsd))}
                 className="rounded-md bg-white/8 hover:bg-white/14 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-300"
               >
                 0%
               </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onChangeCapitalUsd(coreRequiredUsd + chosenSnap.livingCapUsd * tierDefaultExtraRatio)
-                }
-                className="rounded-md bg-amber-300/18 hover:bg-amber-300/28 border border-amber-300/35 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200"
-              >
-                默认+{Math.round(tierDefaultExtraRatio * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeCapitalUsd(coreRequiredUsd + chosenSnap.livingCapUsd)}
-                className="rounded-md bg-white/8 hover:bg-white/14 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-300"
-              >
-                +100%
-              </button>
+              {chosenSnap.livingCapUsd > 1_000 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeCapitalUsd(coreRequiredUsd + chosenSnap.livingCapUsd * tierDefaultExtraRatio)
+                    }
+                    className="rounded-md bg-amber-300/18 hover:bg-amber-300/28 border border-amber-300/35 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200"
+                  >
+                    默认+{Math.round(tierDefaultExtraRatio * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeCapitalUsd(coreRequiredUsd + chosenSnap.livingCapUsd)}
+                    className="rounded-md bg-white/8 hover:bg-white/14 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-300"
+                  >
+                    +100%
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
@@ -237,7 +274,73 @@ export const CityUpgradeSandbox: React.FC<CityUpgradeSandboxProps> = ({
           </div>
         </div>
 
-        {isFrugalTurbo && (
+        {/* Non-linear After-Tax Side Income Slider ($0 -> $500k/yr, fine resolution for small earners) */}
+        <div className="pt-2 border-t border-white/8 space-y-1">
+          <div className="flex items-center justify-between gap-2 text-[10.5px]">
+            <span className="text-slate-300 font-semibold">💼 额外税后年收入（兼职/养老金/房租）</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                className={`font-black num ${
+                  annualExtraIncomeUsd > 0 ? 'text-emerald-300' : 'text-slate-400'
+                }`}
+              >
+                {annualExtraIncomeUsd > 0 ? `+${formatAnnualIncomeShort(annualExtraIncomeUsd, currency)}` : formatAnnualIncomeShort(0, currency)}
+              </span>
+              {annualExtraIncomeUsd > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onChangeExtraIncomeUsd(0)}
+                  className="rounded-md bg-white/8 px-1.5 py-0.5 text-[9px] font-bold text-slate-300"
+                >
+                  归零
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[9.5px] text-slate-400 num shrink-0">0</span>
+            <ThumbOnlySlider
+              value={extraIncomeUsdToSlider(annualExtraIncomeUsd)}
+              min={0}
+              max={1000}
+              step={4}
+              color="#34D399"
+              ariaLabel="滑动调节额外税后年收入"
+              onChange={(sv) => onChangeExtraIncomeUsd(sliderToExtraIncomeUsd(sv, currency))}
+            />
+            <span className="text-[9.5px] text-slate-400 num shrink-0">
+              {currency === 'CNY' ? '361万' : '$500k'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-[8.8px] text-slate-500 num px-3">
+            <span>0</span>
+            <span>{currency === 'CNY' ? '8万' : '$11k'}</span>
+            <span>{currency === 'CNY' ? '33万' : '$45k'}</span>
+            <span>{currency === 'CNY' ? '141万' : '$195k'}</span>
+            <span>{currency === 'CNY' ? '361万($50万)' : '$500k'}</span>
+          </div>
+        </div>
+
+        {annualExtraIncomeUsd > 0 && (
+          <div className="rounded-xl bg-emerald-500/14 border border-emerald-400/30 px-2.5 py-1.5 text-[10px] text-emerald-200 font-semibold leading-snug">
+            {chosenSnap.annualIncomeSurplusUsd > 100 ? (
+              <span>
+                💼 税后年入 {formatAnnualIncomeShort(annualExtraIncomeUsd, currency)} 已全覆盖「{chosenMeta.shortLabel}」开支，每年还净存{' '}
+                <b className="text-white num">{formatAnnualIncomeShort(chosenSnap.annualIncomeSurplusUsd, currency)}</b> 滚入火箭仓！
+              </span>
+            ) : (
+              <span>
+                💼 税后年入 {formatAnnualIncomeShort(annualExtraIncomeUsd, currency)} 覆盖了本档{' '}
+                <b className="text-white num">
+                  {Math.min(100, Math.round((annualExtraIncomeUsd / Math.max(chosenSnap.netAnnualUsd, 1)) * 100))}%
+                </b>{' '}
+                生活费，所需生活桶大幅缩小！
+              </span>
+            )}
+          </div>
+        )}
+
+        {isFrugalTurbo && annualExtraIncomeUsd <= 0 && (
           <div className="flex items-center gap-1.5 rounded-xl bg-emerald-500/14 border border-emerald-400/30 px-2.5 py-1.5 text-[10.5px] text-emerald-200 font-semibold">
             <Sparkles className="w-3.5 h-3.5 shrink-0 text-emerald-300" />
             <span>
@@ -248,7 +351,7 @@ export const CityUpgradeSandbox: React.FC<CityUpgradeSandboxProps> = ({
         )}
       </div>
 
-      {/* Row 4: 本城升级结果 (Upgrade +1 / +2 Years) */}
+      {/* Row 4: 本城逐级升级倒计时 (Always ordered strictly next tier -> +2 -> +3, never skips 小康!) */}
       {shortfallUsd > 0 ? (
         <div className="rounded-2xl bg-rose-500/12 border border-rose-400/30 p-3 space-y-2">
           <div className="flex items-start justify-between gap-2">
@@ -288,68 +391,73 @@ export const CityUpgradeSandbox: React.FC<CityUpgradeSandboxProps> = ({
           <div className="flex items-center justify-between px-0.5 text-[10.5px]">
             <span className="font-bold text-slate-200 inline-flex items-center gap-1">
               <Rocket className="w-3.5 h-3.5 text-[#FFDF6B]" />
-              <span>在「{cityEval.city.name}」边花边复利 · 升级倒计时</span>
+              <span>从「{chosenMeta.shortLabel}」在本城逐级升级</span>
             </span>
             <span className="text-slate-400">均含下一档默认额外投资</span>
           </div>
 
-          <div
-            className={`grid gap-2 ${
-              plan.nextUpgrade1 && plan.nextUpgrade2 ? 'grid-cols-2' : 'grid-cols-1'
-            }`}
-          >
-            {plan.nextUpgrade1 && (
-              <div className="rounded-2xl bg-[#0D1A2B] border border-white/12 p-2.5 flex flex-col justify-between gap-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10.5px] font-bold text-slate-300">
-                    {isFrugalTurbo ? '直冲下一档' : '升一级'}
-                  </span>
-                  <span
-                    className="text-[10.5px] font-black"
-                    style={{ color: plan.nextUpgrade1.targetColor }}
-                  >
-                    {plan.nextUpgrade1.targetEmoji} {plan.nextUpgrade1.targetShortLabel}
-                  </span>
-                </div>
+          <div className="space-y-1.5">
+            {plan.milestones.map((m, idx) => {
+              const stepTitle = STEP_LABELS[idx] || `升${idx + 1}级`
+              const showDirectBonus =
+                !m.alreadyReached &&
+                m.directJumpYears !== null &&
+                m.stepUpYears !== null &&
+                m.stepUpYears - m.directJumpYears >= 1.2
+              return (
                 <div
-                  className="text-2xl font-black num leading-none py-0.5"
-                  style={{ color: plan.nextUpgrade1.targetColor }}
+                  key={m.targetTier}
+                  className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                    m.alreadyReached
+                      ? 'bg-emerald-500/10 border-emerald-400/30'
+                      : 'bg-black/30 border-white/10'
+                  }`}
                 >
-                  {formatUpgradeYears(plan.nextUpgrade1.stepUpYears)}
+                  <div className="min-w-0">
+                    <div className="text-[11.5px] font-black text-white flex items-center gap-1.5">
+                      <span className="text-slate-300">{stepTitle}</span>
+                      <span style={{ color: m.targetColor }}>
+                        {m.targetEmoji} {m.targetLabel}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-0.5 num leading-tight">
+                      {m.alreadyReached
+                        ? `门槛 ${formatAxisCapital(m.targetRequiredUsd, currency)}（含+${m.targetExtraPct}%额外）· 当前本金已覆盖`
+                        : showDirectBonus
+                          ? `打平 ${formatAxisCapital(m.targetRequiredUsd, currency)}（含+${m.targetExtraPct}%额外）· 不换档直冲仅 ${formatUpgradeYears(m.directJumpYears)}`
+                          : `需打平 ${formatAxisCapital(m.targetRequiredUsd, currency)}（已含+${m.targetExtraPct}%额外投资）`}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    {m.alreadyReached ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectTier(m.targetTier)}
+                        className="rounded-lg bg-emerald-400/20 border border-emerald-300/45 px-2 py-1 text-[10.5px] font-black text-emerald-200 active:scale-95"
+                      >
+                        已达标 · 切换
+                      </button>
+                    ) : (
+                      <>
+                        <div
+                          className="text-base font-black num leading-none"
+                          style={{ color: m.targetColor }}
+                        >
+                          {formatUpgradeYears(m.stepUpYears)}
+                        </div>
+                        <div className="text-[9.5px] text-slate-400 mt-0.5">
+                          {idx === 0 ? '边花边升级' : '累计年限'}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
-                <div className="text-[9.5px] text-slate-400 num leading-tight">
-                  打平 {formatAxisCapital(plan.nextUpgrade1.targetRequiredUsd, currency)}
-                  （含+{plan.nextUpgrade1.targetExtraPct}%额外）
-                </div>
-              </div>
-            )}
+              )
+            })}
+          </div>
 
-            {plan.nextUpgrade2 && (
-              <div className="rounded-2xl bg-[#0D1A2B] border border-white/12 p-2.5 flex flex-col justify-between gap-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10.5px] font-bold text-slate-300">升两级</span>
-                  <span
-                    className="text-[10.5px] font-black"
-                    style={{ color: plan.nextUpgrade2.targetColor }}
-                  >
-                    {plan.nextUpgrade2.targetEmoji} {plan.nextUpgrade2.targetShortLabel}
-                  </span>
-                </div>
-                <div
-                  className="text-2xl font-black num leading-none py-0.5"
-                  style={{ color: plan.nextUpgrade2.targetColor }}
-                >
-                  {formatUpgradeYears(plan.nextUpgrade2.stepUpYears)}
-                </div>
-                <div className="text-[9.5px] text-slate-400 num leading-tight">
-                  {plan.nextUpgrade2.directJumpYears !== null &&
-                  plan.nextUpgrade2.stepUpYears !== null &&
-                  plan.nextUpgrade2.stepUpYears - plan.nextUpgrade2.directJumpYears >= 1.5
-                    ? `不中途换档直冲仅 ${formatUpgradeYears(plan.nextUpgrade2.directJumpYears)}`
-                    : `打平 ${formatAxisCapital(plan.nextUpgrade2.targetRequiredUsd, currency)}（含+${plan.nextUpgrade2.targetExtraPct}%额外）`}
-                </div>
-              </div>
-            )}
+          <div className="text-[9.5px] text-slate-400/85 leading-snug pt-0.5">
+            注：每次升级均按扣通胀实盘复利滚算，且要求净资产同时打平下一档生活桶、默认额外投资（+25%/+50%/+100%）及美股税负/换房差价。
           </div>
         </div>
       )}

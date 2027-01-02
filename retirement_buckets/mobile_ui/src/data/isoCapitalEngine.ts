@@ -211,6 +211,10 @@ export interface TierRequirementSnapshot {
   plan: MonthlyBudgetPlan
   usTax: UsTaxBreakdown
   netAnnualUsd: number
+  /** Remaining annual living expense that the portfolio must fund after subtracting after-tax side income */
+  portfolioNetNeedUsd: number
+  /** Annual surplus after-tax side income above this tier's living expenses (reinvested into rocket bucket!) */
+  annualIncomeSurplusUsd: number
   grossAnnualUsd: number
   livingCapUsd: number
   extraCapUsd: number
@@ -322,8 +326,16 @@ export function buildCityTierMatrices(params: {
   disasterMode: DisasterRuleMode
   extraMode: ExtraInvestmentMode
   usFilingStatus: UsFilingStatus
+  annualExtraIncomeUsd?: number
 }): CityTierMatrix[] {
-  const { housingMode, disasterMode, extraMode, usFilingStatus } = params
+  const {
+    housingMode,
+    disasterMode,
+    extraMode,
+    usFilingStatus,
+    annualExtraIncomeUsd = 0,
+  } = params
+  const safeExtraInc = Math.max(0, Math.min(MAX_EXTRA_INCOME_USD, annualExtraIncomeUsd))
   const matrices: CityTierMatrix[] = []
 
   for (const country of COUNTRIES) {
@@ -351,10 +363,13 @@ export function buildCityTierMatrices(params: {
           categoryScales: DEFAULT_CATEGORY_SCALES,
         })
         const netAnnualUsd = Math.max(4_800, Math.round(plan.annualUsd))
+        const portfolioNetNeedUsd = Math.max(0, netAnnualUsd - safeExtraInc)
+        const annualIncomeSurplusUsd = Math.max(0, safeExtraInc - netAnnualUsd)
+
         const usTax = computeUsRetirementTax({
           countryId: country.id,
           cityId: city.id,
-          netAnnualUsd,
+          netAnnualUsd: portfolioNetNeedUsd,
           minMultiple: scheme.min_multiple,
           effectiveWeights: scheme.effective_weights,
           b2Weights: scheme.b2_weights,
@@ -362,10 +377,12 @@ export function buildCityTierMatrices(params: {
           surplusWeights: scheme.surplus_model.surplus_weights,
           filingStatus: usFilingStatus,
         })
-        const grossAnnualUsd = usTax.isApplicable ? usTax.grossAnnualUsd : netAnnualUsd
-        const livingCapUsd = scheme.min_multiple * grossAnnualUsd
+        const grossAnnualUsd = usTax.isApplicable ? usTax.grossAnnualUsd : portfolioNetNeedUsd
+        const livingCapUsd = portfolioNetNeedUsd <= 0 ? 0 : scheme.min_multiple * grossAnnualUsd
         const extraCapUsd =
-          tierExtraRatio <= 0.001 ? 0 : Math.round((livingCapUsd * tierExtraRatio) / 1000) * 1000
+          tierExtraRatio <= 0.001 || livingCapUsd <= 0
+            ? 0
+            : Math.round((livingCapUsd * tierExtraRatio) / 1000) * 1000
         const homePriceUsd = housingMode === 'buy' ? plan.homePriceUsd : 0
         const totalRequiredUsd = livingCapUsd + extraCapUsd + homePriceUsd
 
@@ -377,6 +394,8 @@ export function buildCityTierMatrices(params: {
           plan,
           usTax,
           netAnnualUsd,
+          portfolioNetNeedUsd,
+          annualIncomeSurplusUsd,
           grossAnnualUsd,
           livingCapUsd,
           extraCapUsd,
@@ -389,8 +408,8 @@ export function buildCityTierMatrices(params: {
     }
   }
 
-  // Sort globally from most affordable (lowest x2 threshold) to most expensive
-  matrices.sort((a, b) => a.tiers.x2.totalRequiredUsd - b.tiers.x2.totalRequiredUsd)
+  // Sort globally from most affordable (lowest base x2 annual spend, stable across income sliders!)
+  matrices.sort((a, b) => a.tiers.x2.netAnnualUsd - b.tiers.x2.netAnnualUsd)
   return matrices
 }
 
@@ -402,11 +421,16 @@ function interpolateLogMultiple(
   c7: number
 ): number {
   const safeVal = Math.max(val, 1)
+  if (c7 <= 1_000) return 7.0 + Math.min(3.0, safeVal / 1_500_000)
   if (safeVal < c1) {
     return Math.max(0.05, safeVal / Math.max(c1, 1))
   }
   const interp = (lo: number, hi: number, mLo: number, mHi: number) => {
     if (hi <= lo) return mHi
+    if (lo <= 1_000) {
+      const t = Math.max(0, Math.min(1, (safeVal - lo) / Math.max(hi - lo, 1)))
+      return mLo + t * (mHi - mLo)
+    }
     const t = Math.max(0, Math.min(1, (Math.log(safeVal) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))))
     return mLo + t * (mHi - mLo)
   }
@@ -482,12 +506,15 @@ function simulateCityUpgrades(params: {
     }
   }
 
-  // Compute 10-year real wealth multiplier at current unlocked tier (or pure rocket if locked)
+  // Compute 10-year real wealth multiplier at current unlocked tier (including annual income surplus reinvested!)
   const calc10YrMult = (): number => {
     if (unlockedTier === 'locked') {
       const snap = tiers.x1
       const { extraRealCagr } = getRealGrowthRates(snap.disasterKey, paceMode, snap.usTax.extraAnnualTaxDrag)
-      return Math.pow(1 + extraRealCagr, 10)
+      const savePerYr = Math.max(0, snap.netAnnualUsd - snap.portfolioNetNeedUsd)
+      let w = safeCap
+      for (let y = 0; y < 10; y++) w = w * (1 + extraRealCagr) + savePerYr
+      return w / safeCap
     }
     const snap = tiers[unlockedTier]
     const { baseRealCagr, extraRealCagr } = getRealGrowthRates(
@@ -496,10 +523,13 @@ function simulateCityUpgrades(params: {
       snap.usTax.extraAnnualTaxDrag
     )
     const home = snap.homePriceUsd
-    const base = snap.livingCapUsd
-    const extra = Math.max(0, safeCap - home - base)
-    const end10 = home + base * Math.pow(1 + baseRealCagr, 10) + extra * Math.pow(1 + extraRealCagr, 10)
-    return end10 / safeCap
+    let base = snap.livingCapUsd
+    let extra = Math.max(0, safeCap - home - base)
+    for (let y = 0; y < 10; y++) {
+      base = base * (1 + baseRealCagr)
+      extra = extra * (1 + extraRealCagr) + snap.annualIncomeSurplusUsd
+    }
+    return (home + base + extra) / safeCap
   }
 
   const wealth10YrMult = calc10YrMult()
@@ -513,26 +543,37 @@ function simulateCityUpgrades(params: {
   let curWealth = safeCap
   const milestones: UpgradeMilestone[] = []
 
-  // If currently below 1x, simulate pure compounding (working / no living draw yet) until unlocking 1x
+  // If currently below 1x, simulate compounding (+ annual side income saved while still working) until unlocking 1x
   if (curIdx === -1) {
     const snapX1 = tiers.x1
     const { extraRealCagr } = getRealGrowthRates(snapX1.disasterKey, paceMode, snapX1.usTax.extraAnnualTaxDrag)
     const target = snapX1.totalRequiredUsd
-    const yrs = Math.log(target / curWealth) / Math.log(1 + extraRealCagr)
-    if (!Number.isFinite(yrs) || yrs > MAX_UPGRADE_HORIZON_YRS) {
+    const annualSideInc = Math.max(0, snapX1.netAnnualUsd - snapX1.portfolioNetNeedUsd)
+    let w = curWealth
+    let unlockYrs: number | null = null
+    for (let y = 1; y <= MAX_UPGRADE_HORIZON_YRS; y++) {
+      const nextW = w * (1 + extraRealCagr) + annualSideInc
+      if (nextW >= target) {
+        const frac = (target - w) / Math.max(nextW - w, 1e-6)
+        unlockYrs = y - 1 + Math.max(0, Math.min(1, frac))
+        break
+      }
+      w = nextW
+    }
+    if (unlockYrs === null) {
       return {
         upgrade1: makeMilestone('x1', null, true),
         upgrade2: null,
         wealth10YrMult,
       }
     }
-    elapsed += Math.max(0.1, yrs)
+    elapsed += Math.max(0.1, unlockYrs)
     curWealth = target
     curIdx = 0
     milestones.push(makeMilestone('x1', elapsed, true))
   }
 
-  // Step through up to 2 upgrades while living at curIdx and re-bucketing upon each upgrade
+  // Step through up to 2 upgrades while living at curIdx (with any surplus after-tax income reinvested into E)
   while (curIdx < TIER_LADDER_ASC.length - 1 && milestones.length < 2) {
     const curTierKey = TIER_LADDER_ASC[curIdx]
     const nextTierKey = TIER_LADDER_ASC[curIdx + 1]
@@ -547,6 +588,7 @@ function simulateCityUpgrades(params: {
     const home = curSnap.homePriceUsd
     let base = curSnap.livingCapUsd
     let extra = Math.max(0, curWealth - home - base)
+    const annualSurplus = curSnap.annualIncomeSurplusUsd
     const target = nextSnap.totalRequiredUsd
 
     let stepYrs: number | null = null
@@ -555,7 +597,7 @@ function simulateCityUpgrades(params: {
     for (let y = 1; y <= maxStepYrs; y++) {
       const prevW = home + base + extra
       const nextBase = base * (1 + baseRealCagr)
-      const nextExtra = extra * (1 + extraRealCagr)
+      const nextExtra = extra * (1 + extraRealCagr) + annualSurplus
       const nextW = home + nextBase + nextExtra
       if (nextW >= target) {
         const frac = (target - prevW) / Math.max(nextW - prevW, 1e-6)
@@ -649,7 +691,8 @@ export function computeCustomCityUpgradePlan(params: {
   const coreRequiredUsd = chosenSnap.homePriceUsd + chosenSnap.livingCapUsd
   const shortfallUsd = Math.max(0, coreRequiredUsd - safeCap)
   const autoExtraUsd = Math.max(0, safeCap - coreRequiredUsd)
-  const autoExtraRatio = autoExtraUsd / Math.max(chosenSnap.livingCapUsd, 1)
+  const autoExtraRatio =
+    chosenSnap.livingCapUsd > 1_000 ? autoExtraUsd / chosenSnap.livingCapUsd : 0
 
   const { baseRealCagr, extraRealCagr } = getRealGrowthRates(
     chosenSnap.disasterKey,
@@ -657,13 +700,14 @@ export function computeCustomCityUpgradePlan(params: {
     chosenSnap.usTax.extraAnnualTaxDrag
   )
 
-  // Helper: simulate years from (home, base, extra) under (gBase, gExtra) to reach targetUsd
+  // Helper: simulate years from (home, base, extra) under (gBase, gExtra, annualSurplus) to reach targetUsd
   const solveSingleStageYears = (
     home: number,
     initBase: number,
     initExtra: number,
     gBase: number,
     gExtra: number,
+    annualSurplus: number,
     targetUsd: number,
     maxYrs: number
   ): number | null => {
@@ -674,7 +718,7 @@ export function computeCustomCityUpgradePlan(params: {
     for (let y = 1; y <= capYrs; y++) {
       const prevW = home + b + e
       const nb = b * (1 + gBase)
-      const ne = e * (1 + gExtra)
+      const ne = e * (1 + gExtra) + annualSurplus
       const nextW = home + nb + ne
       if (nextW >= targetUsd) {
         const frac = (targetUsd - prevW) / Math.max(nextW - prevW, 1e-6)
@@ -686,21 +730,39 @@ export function computeCustomCityUpgradePlan(params: {
     return null
   }
 
-  // If capital is short of chosenTier's living bucket core, estimate passive compounding years to unlock chosenTier
+  // If capital is short of chosenTier's living bucket core, estimate compounding years (including side income saved)
   let unlockCoreYears: number | null = null
   if (shortfallUsd > 0) {
-    const yrs = Math.log(coreRequiredUsd / safeCap) / Math.log(1 + extraRealCagr)
-    unlockCoreYears = Number.isFinite(yrs) && yrs <= MAX_UPGRADE_HORIZON_YRS ? Math.max(0.1, yrs) : null
+    const annualSideInc = Math.max(0, chosenSnap.netAnnualUsd - chosenSnap.portfolioNetNeedUsd)
+    unlockCoreYears = solveSingleStageYears(
+      0,
+      0,
+      safeCap,
+      0,
+      extraRealCagr,
+      annualSideInc,
+      coreRequiredUsd,
+      MAX_UPGRADE_HORIZON_YRS
+    )
   }
 
-  // 10-year real wealth multiple staying at chosenTier (or passive compounding if locked)
-  const wealth10YrMult =
-    shortfallUsd > 0
-      ? Math.pow(1 + extraRealCagr, 10)
-      : (chosenSnap.homePriceUsd +
-          chosenSnap.livingCapUsd * Math.pow(1 + baseRealCagr, 10) +
-          autoExtraUsd * Math.pow(1 + extraRealCagr, 10)) /
-        safeCap
+  // 10-year real wealth multiple staying at chosenTier (including annual income surplus reinvested!)
+  const calc10Yr = () => {
+    if (shortfallUsd > 0) {
+      const annualSideInc = Math.max(0, chosenSnap.netAnnualUsd - chosenSnap.portfolioNetNeedUsd)
+      let w = safeCap
+      for (let y = 0; y < 10; y++) w = w * (1 + extraRealCagr) + annualSideInc
+      return w / safeCap
+    }
+    let b = chosenSnap.livingCapUsd
+    let e = autoExtraUsd
+    for (let y = 0; y < 10; y++) {
+      b = b * (1 + baseRealCagr)
+      e = e * (1 + extraRealCagr) + chosenSnap.annualIncomeSurplusUsd
+    }
+    return (chosenSnap.homePriceUsd + b + e) / safeCap
+  }
+  const wealth10YrMult = calc10Yr()
 
   const startIdx = TIER_LADDER_ASC.indexOf(chosenTier)
   const milestones: CustomUpgradeMilestone[] = []
@@ -731,6 +793,7 @@ export function computeCustomCityUpgradePlan(params: {
           0,
           baseRealCagr,
           extraRealCagr,
+          chosenSnap.annualIncomeSurplusUsd,
           targetReq,
           MAX_UPGRADE_HORIZON_YRS - unlockCoreYears
         )
@@ -746,6 +809,7 @@ export function computeCustomCityUpgradePlan(params: {
         autoExtraUsd,
         baseRealCagr,
         extraRealCagr,
+        chosenSnap.annualIncomeSurplusUsd,
         targetReq,
         MAX_UPGRADE_HORIZON_YRS
       )
@@ -773,6 +837,7 @@ export function computeCustomCityUpgradePlan(params: {
         stageExtra,
         stageRates.baseRealCagr,
         stageRates.extraRealCagr,
+        stageSnap.annualIncomeSurplusUsd,
         targetReq,
         MAX_UPGRADE_HORIZON_YRS - stepElapsed
       )
@@ -829,6 +894,7 @@ export function evaluateCitiesForCapital(params: {
   disasterMode: DisasterRuleMode
   extraMode: ExtraInvestmentMode
   paceMode?: CompoundingPaceMode
+  annualExtraIncomeUsd?: number
 }): { evaluations: CityAtlasEvaluation[]; summary: AtlasSummary } {
   const {
     matrices,
@@ -836,7 +902,9 @@ export function evaluateCitiesForCapital(params: {
     disasterMode,
     extraMode,
     paceMode = 'conservative_2000',
+    annualExtraIncomeUsd = 0,
   } = params
+  const safeExtraInc = Math.max(0, Math.min(MAX_EXTRA_INCOME_USD, annualExtraIncomeUsd))
   const refDisaster = resolveTierDisasterKey(disasterMode, '60')
   const refScheme = getScheme(refDisaster)
   const refExtra = resolveTierExtraRatio(extraMode, 0.25)
@@ -900,14 +968,15 @@ export function evaluateCitiesForCapital(params: {
     const activeSnapshot = m.tiers[displayTier]
     const equivMultiple = interpolateLogMultiple(safeCap, c1, c2, c35, c7)
 
-    // Estimate monthly net living allowance supported by safeCap in this city AFTER reserving this tier's extra investment rocket
+    // Estimate monthly net living allowance supported by safeCap + after-tax side income in this city
     const investableAfterHome = Math.max(0, safeCap - activeSnapshot.homePriceUsd)
     const livingCapPool = investableAfterHome / (1 + Math.max(0, activeSnapshot.extraRatio))
     const grossAnnualAvail = livingCapPool / activeSnapshot.minMultiple
     const taxRateApprox = activeSnapshot.usTax.isApplicable
       ? activeSnapshot.usTax.effectiveRateOnGross
       : 0
-    const affordableMonthlyNetUsd = (grossAnnualAvail * (1 - taxRateApprox)) / 12
+    const affordableMonthlyNetUsd =
+      (grossAnnualAvail * (1 - taxRateApprox) + safeExtraInc) / 12
 
     const { upgrade1, upgrade2, wealth10YrMult } = simulateCityUpgrades({
       capitalUsd: safeCap,
@@ -953,7 +1022,7 @@ export function evaluateCitiesForCapital(params: {
     [...locked].sort((a, b) => a.gapToNextUsd - b.gapToNextUsd)[0] || null
 
   const grossMonthlyAllUsd =
-    safeCap / (1 + Math.max(0, refExtra)) / refScheme.min_multiple / 12
+    (safeCap / (1 + Math.max(0, refExtra)) / refScheme.min_multiple + safeExtraInc) / 12
 
   return {
     evaluations,
@@ -1033,6 +1102,51 @@ export function formatExactHeroCapital(usd: number, currency: CurrencyMode): {
 
 export const HERO_PRESETS_CNY_WAN = [300, 500, 1000, 2000, 5000]
 export const HERO_PRESETS_USD_K = [500, 1000, 2000, 5000, 10000]
+
+/** Non-linear after-tax side income slider: $0 -> $500,000/yr (shifted-log curve so 0–$45k/yr uses 50% of track!) */
+export const MAX_EXTRA_INCOME_USD = 500_000
+const INCOME_CURVE_A = 5_000
+const INCOME_CURVE_K = Math.log(MAX_EXTRA_INCOME_USD / INCOME_CURVE_A + 1)
+
+export function extraIncomeUsdToSlider(usd: number): number {
+  const clamped = Math.max(0, Math.min(MAX_EXTRA_INCOME_USD, usd))
+  if (clamped <= 0) return 0
+  const t = Math.log(clamped / INCOME_CURVE_A + 1) / INCOME_CURVE_K
+  return Math.round(Math.max(0, Math.min(1, t)) * 1000)
+}
+
+export function sliderToExtraIncomeUsd(sliderVal: number, currency: CurrencyMode): number {
+  if (sliderVal <= 4) return 0
+  const t = Math.max(0, Math.min(1, sliderVal / 1000))
+  const rawUsd = INCOME_CURVE_A * (Math.exp(INCOME_CURVE_K * t) - 1)
+  if (rawUsd >= MAX_EXTRA_INCOME_USD * 0.992) return MAX_EXTRA_INCOME_USD
+  if (currency === 'CNY') {
+    const wan = (rawUsd * USD_TO_CNY) / 10_000
+    let stepWan = 1
+    if (wan >= 150) stepWan = 10
+    else if (wan >= 50) stepWan = 5
+    else if (wan >= 20) stepWan = 2
+    const snappedWan = Math.round(wan / stepWan) * stepWan
+    return Math.min(MAX_EXTRA_INCOME_USD, (snappedWan * 10_000) / USD_TO_CNY)
+  }
+  const k = rawUsd / 1_000
+  let stepK = 1
+  if (k >= 200) stepK = 20
+  else if (k >= 100) stepK = 10
+  else if (k >= 40) stepK = 5
+  else if (k >= 15) stepK = 2
+  return Math.min(MAX_EXTRA_INCOME_USD, Math.round(k / stepK) * stepK * 1_000)
+}
+
+export function formatAnnualIncomeShort(usd: number, currency: CurrencyMode): string {
+  if (usd <= 10) return currency === 'CNY' ? '¥0/年' : '$0/yr'
+  if (currency === 'CNY') {
+    const wan = (usd * USD_TO_CNY) / 10_000
+    return wan >= 10 ? `¥${Math.round(wan)}万/年` : `¥${wan.toFixed(1).replace(/\.0$/, '')}万/年`
+  }
+  const k = usd / 1_000
+  return `$${Math.round(k)}k/yr`
+}
 
 /** Logarithmic slider mapping: slider 0..1000 <-> ¥100万..¥1.5亿 ($140k..$20.8M) */
 const LOG_MIN_USD = 1_000_000 / USD_TO_CNY // ¥100万 (~$138.5k)
